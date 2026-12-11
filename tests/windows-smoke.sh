@@ -103,23 +103,28 @@ if PATH="$NOJQ_PATH" command -v bash >/dev/null 2>&1 \
       cwd:$c, tool_name:"Bash",
       tool_input:{command:"mkfs.ext4 /dev/sda1"}}')
   ERRF=$(mktemp)
+  # Once as Claude Code starts the hook (bash), once as the full
+  # matrix does (sh).
+  for SH in bash sh; do
   OUT=$(printf '%s' "$IN" \
-    | env -u JOLITZ_GUARD_DISABLE PATH="$NOJQ_PATH" bash "$HOOK" 2>"$ERRF")
+    | env -u JOLITZ_GUARD_DISABLE PATH="$NOJQ_PATH" "$SH" "$HOOK" 2>"$ERRF")
   RC=$?
   if printf '%s' "$OUT" | grep -q '"permissionDecision":"deny"' \
     && printf '%s' "$OUT" | grep -q 'jq is missing'; then
     PASS=$((PASS + 1))
   else
     FAIL=$((FAIL + 1))
-    echo "FAIL: a denial without jq does not name the missing jq"
+    echo "FAIL: a denial without jq does not name the missing jq ($SH)"
     echo "  exit status: $RC"
     echo "  output: $OUT"
     echo "  stderr: $(head -n 20 "$ERRF" | tr '\r\n' '  ')"
     echo "  dropped from PATH:$DROPPED"
     echo "  bash: $(PATH="$NOJQ_PATH" command -v bash)"
     echo "  cat: $(PATH="$NOJQ_PATH" command -v cat)"
+    echo "  $SH: $(PATH="$NOJQ_PATH" command -v "$SH")"
     echo "  PATH: $NOJQ_PATH"
   fi
+  done
   command rm -f "$ERRF"
 else
   echo "SKIP: jq shares its directory with the shell here:$DROPPED"

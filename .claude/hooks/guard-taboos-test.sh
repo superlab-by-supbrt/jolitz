@@ -1201,16 +1201,24 @@ if [ "$NOJQ_OK" -eq 0 ]; then
   done
   IFS=$OLDIFS
 fi
+NOJQ_ERR=$(mktemp) || exit 1
 OUT=$(json_for 'mkfs.ext4 /dev/sda1' \
-  | env -u JOLITZ_GUARD_DISABLE PATH="$NOJQ_PATH" sh "$HOOK")
+  | env -u JOLITZ_GUARD_DISABLE PATH="$NOJQ_PATH" sh "$HOOK" 2>"$NOJQ_ERR")
+NOJQ_RC=$?
 if printf '%s' "$OUT" | grep -q '"permissionDecision":"deny"' \
   && printf '%s' "$OUT" | grep -q 'jq is missing'; then
   PASS=$((PASS + 1))
 else
   FAIL=$((FAIL + 1))
   echo "FAIL: a denial without jq does not name the missing jq: $OUT"
+  # What the hook saw; this case broke on a new runner image.
+  echo "  exit status: $NOJQ_RC, tools by links: $((1 - NOJQ_OK))"
+  echo "  stderr: $(head -n 20 "$NOJQ_ERR" | tr '\r\n' '  ')"
+  echo "  sh: $(PATH="$NOJQ_PATH" command -v sh)"
+  echo "  PATH: $NOJQ_PATH"
 fi
 [ -n "$NOJQ" ] && [ -d "$NOJQ" ] && rm -rf "$NOJQ"
+rm -f "$NOJQ_ERR"
 if command -v jq >/dev/null 2>&1; then
   OUT=$(json_for 'mkfs.ext4 /dev/sda1' \
     | env -u JOLITZ_GUARD_DISABLE sh "$HOOK")
