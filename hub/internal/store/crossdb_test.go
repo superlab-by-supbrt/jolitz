@@ -240,6 +240,14 @@ func TestWebSessionsBothBackends(t *testing.T) {
 		if err := st.EndWebSession(sec2); err != nil {
 			t.Fatal(err)
 		}
+		// Rotating the token ends the browser logins too.
+		secR, _ := st.StartWebSession("alice", time.Hour)
+		if _, err := st.RotateToken("alice"); err != nil {
+			t.Fatal(err)
+		}
+		if u, _ := st.UserByWebSession(secR); u != nil {
+			t.Error("a browser session outlived the token rotation")
+		}
 		if u, _ := st.UserByWebSession(sec2); u != nil {
 			t.Error("ended session accepted")
 		}

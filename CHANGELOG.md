@@ -5,9 +5,9 @@
 - **Hub: the token login no longer leaves the token in the
   browser.** `/login` exchanges it for a browser session, as
   the OIDC login already did: a random secret, stored as
-  SHA-256, thirty days, ended by logout. A cookie that leaks is
-  no API credential. Browsers logged in before keep working
-  until their old cookie runs out.
+  SHA-256, thirty days, ended by logout and by `user rotate`.
+  A cookie that leaks is no API credential. Browsers logged in
+  before keep working until their old cookie runs out.
 - **Hub dependencies updated:** pgx 5.13.0, modernc sqlite
   1.64.0, `golang.org/x/*`.
 - **CI runs `govulncheck`** on the hub, and Dependabot proposes

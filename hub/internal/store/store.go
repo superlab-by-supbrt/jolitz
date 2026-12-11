@@ -193,7 +193,10 @@ func (s *Store) AddUser(name, role string) (string, error) {
 	return token, nil
 }
 
-// RotateToken replaces the token of a user and returns the new one.
+// RotateToken replaces the token of a user and returns the new
+// one. The user's browser logins end with the old token: a
+// rotation is what follows a leak, and a session opened with the
+// leaked token must not outlive it.
 func (s *Store) RotateToken(name string) (string, error) {
 	token, hash, err := newToken()
 	if err != nil {
@@ -205,6 +208,9 @@ func (s *Store) RotateToken(name string) (string, error) {
 	}
 	if n, _ := res.RowsAffected(); n == 0 {
 		return "", ErrNotFound
+	}
+	if _, err := s.db.Exec(`DELETE FROM web_sessions WHERE "user" = ?`, name); err != nil {
+		return "", err
 	}
 	return token, nil
 }

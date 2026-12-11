@@ -235,7 +235,8 @@ binds it again. `user list` marks bound users `oidc: bound`. With
 cookie, holding a random browser session the hub stores as
 SHA-256 for twelve hours; logout and `user rm` end it. The token
 login sets the same kind of cookie for thirty days: the token
-itself never stays in the browser. The session works for the UI
+itself never stays in the browser, and `user rotate` ends the
+user's browser sessions. The session works for the UI
 and for the API calls the browser makes with the cookie, never
 as a bearer token.
 
