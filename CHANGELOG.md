@@ -1,5 +1,52 @@
 # Changelog
 
+## 3.9.2-jolitz.2 — 2026-12-11
+
+The guard knows more names for effects it already denied.
+Found by feeding it 270 realistic commands; every flag below
+is from the tool's man page.
+
+- **The override without an equals sign is always denied:**
+  `setenv` (csh, tcsh), fish's `set -x` / `--export` and
+  `launchctl setenv` with `JOLITZ_GUARD_DISABLE`, in a command
+  and in a file edit. `unsetenv`, `set -e` and `set -q` pass.
+- **The server lock deleted by a pattern:** `rm /etc/*.conf`,
+  `rm /etc/joli*`, `find /etc -name 'jolitz*' -delete`. The
+  shell's own matching decides, so `rm /etc/*.bak` passes.
+  Always on.
+- **Power off through other doors:** `reboot --halt` and
+  `reboot -p`, `openrc-shutdown -H` / `-p`, the login1 methods
+  over `busctl`, `dbus-send` or `gdbus`, `ipmitool power off`,
+  `soft`, `cycle`, `reset`, a real-time signal to PID 1, and
+  System Events told to shut down or sleep.
+- **Erasing a device under another name:** `sg_format
+  --format`, `camcontrol format` and `sanitize`. NetBSD's `ld`, `dk`,
+  `raid`, `cgd` and `vnd` devices count as disks.
+- **sshd switched off for the next boot:** `update-rc.d ssh
+  disable` / `remove`, `chkconfig sshd off` / `--del`, `sysrc
+  sshd_enable=NO` / `-x`, `systemsetup -setremotelogin off`.
+- **`sshd_config`, host keys and sudoers after `cd /etc`**,
+  named as `ssh/sshd_config` and `sudoers.d/x`.
+- **The default or next boot:** `grubby --set-default`,
+  `--remove-kernel`, `--add-kernel`, `--update-kernel`,
+  `nextboot` (but `-D`), `kexec -e`, `fw_setenv`,
+  `flashrom -w` / `-E`, and a write to `grub.cfg` or `grubenv`.
+- **Root by group membership:** `usermod -G`, `gpasswd`,
+  `adduser <user> <group>`, `pw groupmod` and `dseditgroup`
+  with `sudo`, `wheel`, `admin` or `root`; and `passwd -d`.
+- **jolitz's own token files** under `~/.config/jolitz/` count
+  as a secret when handed to a network tool. `curl -K <file>`,
+  `--config <file>` and `-H @<file>` pass: that is their use.
+- **Attack tools:** `ettercap`, `bettercap`, `mimikatz`.
+- **A second session through `npx`** (`claude-code -p`).
+
+Open on purpose, as before: `pkill sshd`, removing the OpenSSH
+package, firewall rules, `zpool create`, `pvcreate`, `mdadm
+--create`, `mkswap`, and `bectl activate`, which is the way
+back of a FreeBSD update (`docs/safety.md`). Everything but the override
+spelling, the lock and the attack tools lifts with
+`JOLITZ_GUARD_DISABLE=1`.
+
 ## 3.9.2-jolitz.1 — 2026-12-11
 
 Merge of heinzel 3.9.2 (from 3.3.3). No Pro refusals, no

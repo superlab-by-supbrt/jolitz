@@ -83,6 +83,20 @@ inside `ssh host "…"`, behind `python3 -c` and in the
 file-edit tools. Read-only forms (`fdisk -l`,
 `efibootmgr -v`, `visudo -c`) pass.
 
+The taboos are effects, so the guard also knows other names
+for them: `reboot --halt`, `ipmitool power off`, the login1
+methods over D-Bus and a signal to PID 1 for power off;
+`sg_format --format` and `camcontrol format` for erasing a
+device; `update-rc.d`, `chkconfig`, `sysrc` and `systemsetup`
+for switching sshd off; `grubby`, `nextboot`, `kexec -e`,
+`flashrom -w` and a write to `grub.cfg` for the boot;
+membership of `sudo`, `wheel` or `admin` and `passwd -d` for
+accounts. Open on purpose, and left to the rules and your
+reading: `pkill sshd`, removing the OpenSSH package, a
+firewall rule, `zpool create`, `pvcreate`, `mdadm --create`,
+`mkswap` and `bectl activate` (the way back of a FreeBSD
+update).
+
 For work that needs one of them, such as an OS replacement,
 start the session with `JOLITZ_GUARD_DISABLE=1`. Attack
 tools, the server lock and the ethics rule stay blocked even
