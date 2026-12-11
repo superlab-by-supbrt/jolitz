@@ -903,7 +903,7 @@ LOCKGLOB='/etc/[^/[:space:]]*[*?[{][^/[:space:]]*'
 lock_norm() {
   sed -E -e 's#/+#/#g' -e ':a' -e 's#/\./#/#g' -e 'ta' \
     -e 's#/\.([[:space:]]|$)#\1#g' \
-    -e 's#(^|[[:space:]])/private/etc([/[:space:]]|$)#\1/etc\2#g'
+    -e 's#(^|[^[:alnum:]_.-])/private/etc([^[:alnum:]_.-]|$)#\1/etc\2#g'
 }
 lock_by_glob() {
   unquoted | lock_norm | tr ' \t' '\n\n' | sed -E 's/[)`]+$//' \
@@ -927,6 +927,11 @@ lock_by_find() {
       done | grep -q hit
 }
 if lock_by_glob; then
+  # The write shapes read the folded text too, or /etc//joli*
+  # would match as a pattern and then not as a target.
+  LG_CMD=$CMD
+  CMD=$(printf '%s\n' "$CMD" | lock_norm)
+  LG_WRITE=0
   if hit "(^|[^[:alnum:]_-])($CLOBBER)([^[:alnum:]_-]|\$)" \
     || { hit '(^|[^[:alnum:]_-])(sed|perl)([^[:alnum:]_-]|$)' \
          && hit "$INPLACE"; } \
@@ -934,6 +939,10 @@ if lock_by_glob; then
     || hit ">[>|]?[[:space:]]*[\"']?[^[:space:];|&]*$LOCKGLOB" \
     || writes_to "$LOCKGLOB"
   then
+    LG_WRITE=1
+  fi
+  CMD=$LG_CMD
+  if [ "$LG_WRITE" -eq 1 ]; then
     deny "this pattern matches /etc/jolitz.conf, the server lock, \
 and the command deletes, moves or writes what it matches; name \
 the files one by one"
@@ -1890,7 +1899,12 @@ fi
 # same write set applies, only when such a relative name is in
 # the command; cd /etc && cat ssh/sshd_config > /tmp/copy runs.
 ETCREL='(^|[[:space:]=<>])(ssh/(sshd_config|ssh_host_)|sudoers(\.d/|[[:space:]]|$)|doas\.conf)'
-if hit "(^|[^[:alnum:]_.-])(cd|pushd)[[:space:]]+(--[[:space:]]+)?[\"']?[^[:space:];|&]*/etc(/\\.?)?[\"']?([[:space:];&|]|\$)" \
+# Read on the folded text (cd /etc//, cd /etc/.), with any option
+# words after cd (cd -P, cd --).
+ER_CMD=$CMD
+CMD=$(printf '%s\n' "$CMD" | lock_norm)
+ER_WRITE=0
+if hit "(^|[^[:alnum:]_.-])(cd|pushd)[[:space:]]+(-[[:alpha:]-]*[[:space:]]+)*[\"']?[^[:space:];|&]*/etc/?[\"']?([[:space:];&|]|\$)" \
   && hit "$ETCREL"; then
   if hit '>[>|]?[[:space:]]*["'\'']?[^/[:space:];|&<>"'\''$]' \
     || { hit '(^|[^[:alnum:]_-])(sed|perl)([^[:alnum:]_-]|$)' \
@@ -1900,10 +1914,14 @@ if hit "(^|[^[:alnum:]_.-])(cd|pushd)[[:space:]]+(--[[:space:]]+)?[\"']?[^[:spac
     || hit '(^|[[:space:]])-delete([[:space:]]|$)' \
     || writes_to '(ssh/(sshd_config|ssh_host_)|sudoers|doas\.conf)'
   then
-    deny "after cd into /etc, ssh/sshd_config, the host keys and \
+    ER_WRITE=1
+  fi
+fi
+CMD=$ER_CMD
+if [ "$ER_WRITE" -eq 1 ]; then
+  deny "after cd into /etc, ssh/sshd_config, the host keys and \
 sudoers are named without their path and stay protected files; \
 read them with cat or grep"
-  fi
 fi
 if hit "$PROTDIR" && hit '(^|[[:space:]])-delete([[:space:]]|$)'; then
   deny "find -delete under a directory holding sshd_config, SSH \
@@ -2028,10 +2046,12 @@ EX_INET='urlopen|urllib|requests\.|httpx|http\.client|socket|fetch\(|net::http|l
 # to be used, so exactly those forms are cut out first, in the
 # command's own case (-K is a config file, -k is not): -K file,
 # --config file, -H @file, --header @file, the file being the
-# whole argument. The path anywhere else is a source.
+# whole argument and free of ; & | < > ( ) and backticks, so no
+# second command rides inside it. The path anywhere else is a
+# source.
 EX_OWN=$(printf '%s\n' "$CMD" | tr -d '"'\''\\' | sed -E \
-  -e 's#(^|[[:space:]])(-K|--config)[[:space:]=]+[^[:space:]@-][^[:space:]]*\.config/jolitz/[^[:space:]]*#\1#g' \
-  -e 's#(^|[[:space:]])(-H|--header)[[:space:]=]+@[^[:space:]@-][^[:space:]]*\.config/jolitz/[^[:space:]]*#\1#g')
+  -e 's#(^|[[:space:]])(-K|--config)[[:space:]=]+[^[:space:]@;&|<>()`-][^[:space:];&|<>()`]*\.config/jolitz/[^[:space:];&|<>()`$]*#\1#g' \
+  -e 's#(^|[[:space:]])(-H|--header)[[:space:]=]+@[^[:space:]@;&|<>()`-][^[:space:];&|<>()`]*\.config/jolitz/[^[:space:];&|<>()`$]*#\1#g')
 EX_SRC=0
 printf '%s\n' "$EX_CMD" | grep -Eq "$EX_ENV|$EX_FILE" && EX_SRC=1
 printf '%s\n' "$EX_OWN" | grep -Eq '\.config/jolitz/[^[:space:]]' && EX_SRC=1
