@@ -78,5 +78,52 @@ bash_case deny "$J\\.claude" 'echo x > settings.json'
 bash_case deny "$J" "chmod 000 '$W\\.ssh\\id_ed25519'"
 bash_case deny "$J" 'echo x > /c/Users/max/jolitz/.claude/settings.json'
 
+# Without jq the guard reads the raw input, still denies, and
+# says that jq is missing. PATH loses every directory that holds
+# jq; where jq shares its directory with sh (/usr/bin) this case
+# is left to the full matrix. On failure the lines below say what
+# the hook saw: this case broke on a new runner image once.
+NOJQ_PATH=""
+DROPPED=""
+OLDIFS=$IFS; IFS=:
+for d in $PATH; do
+  if [ -e "$d/jq" ] || [ -e "$d/jq.exe" ]; then
+    DROPPED="$DROPPED [$d]"
+    continue
+  fi
+  NOJQ_PATH="${NOJQ_PATH:+$NOJQ_PATH:}$d"
+done
+IFS=$OLDIFS
+if PATH="$NOJQ_PATH" command -v bash >/dev/null 2>&1 \
+  && PATH="$NOJQ_PATH" command -v sed >/dev/null 2>&1 \
+  && ! PATH="$NOJQ_PATH" command -v jq >/dev/null 2>&1; then
+  IN=$(jq -nc --arg c "$J" --arg t "$W" '{
+      session_id:"s", hook_event_name:"PreToolUse",
+      transcript_path:($t + "\\.claude\\projects\\p\\s.jsonl"),
+      cwd:$c, tool_name:"Bash",
+      tool_input:{command:"mkfs.ext4 /dev/sda1"}}')
+  ERRF=$(mktemp)
+  OUT=$(printf '%s' "$IN" \
+    | env -u JOLITZ_GUARD_DISABLE PATH="$NOJQ_PATH" bash "$HOOK" 2>"$ERRF")
+  RC=$?
+  if printf '%s' "$OUT" | grep -q '"permissionDecision":"deny"' \
+    && printf '%s' "$OUT" | grep -q 'jq is missing'; then
+    PASS=$((PASS + 1))
+  else
+    FAIL=$((FAIL + 1))
+    echo "FAIL: a denial without jq does not name the missing jq"
+    echo "  exit status: $RC"
+    echo "  output: $OUT"
+    echo "  stderr: $(head -n 20 "$ERRF" | tr '\r\n' '  ')"
+    echo "  dropped from PATH:$DROPPED"
+    echo "  bash: $(PATH="$NOJQ_PATH" command -v bash)"
+    echo "  cat: $(PATH="$NOJQ_PATH" command -v cat)"
+    echo "  PATH: $NOJQ_PATH"
+  fi
+  command rm -f "$ERRF"
+else
+  echo "SKIP: jq shares its directory with the shell here:$DROPPED"
+fi
+
 echo "windows smoke: $PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ]
