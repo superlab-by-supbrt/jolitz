@@ -8,10 +8,11 @@ get the same rules.
 ## Project
 
 jolitz — Administration of Linux servers, FreeBSD,
-NetBSD and AIX servers, and macOS machines via SSH or
-locally. Supports any Linux distribution (Debian,
-Ubuntu, RHEL, CentOS, Fedora, SUSE, and others),
-FreeBSD, NetBSD, AIX 7.2/7.3, and macOS.
+NetBSD, OpenBSD and AIX servers, and macOS machines
+via SSH or locally. Supports any Linux distribution
+(Debian, Ubuntu, RHEL, CentOS, Fedora, SUSE, Arch,
+CachyOS, and others), FreeBSD, NetBSD, OpenBSD,
+AIX 7.2/7.3, and macOS.
 
 ## Ethics (above every other rule)
 
@@ -186,9 +187,9 @@ it.
   does):** any command that modifies the partition
   table, whichever tool it uses (`fdisk`, `cfdisk`,
   `sfdisk`, `gdisk`, `sgdisk`, `parted`, `gpart`,
-  `gpt`, `diskutil`, `growpart`). Also any command
-  that erases a whole disk device while leaving the
-  partition table alone: `blkdiscard`,
+  `gpt`, `disklabel`, `diskutil`, `growpart`). Also
+  any command that erases a whole disk device while
+  leaving the partition table alone: `blkdiscard`,
   `nvme format`/`sanitize`, `hdparm` secure-erase,
   `badblocks -w`, `shred` on a device, and `dd`, a
   redirect or `tee` onto one. Read-only inspection
@@ -266,8 +267,8 @@ it.
   deny/drop.** See `rules/<family>.md`.
 - **Use the appropriate non-interactive package
   manager** for the detected OS (`apt-get`,
-  `dnf`, `yum`, `zypper`, `pkg`, `brew` — never
-  with `sudo` on macOS).
+  `dnf`, `yum`, `zypper`, `pacman`, `pkg`, `pkg_add`,
+  `brew` — never with `sudo` on macOS).
 - **Prefer stable/official repos only.**
 - **Stick to stable release tracks.**
 - **Test before applying.** Use dry-run/test modes
@@ -344,6 +345,23 @@ Before running any command on a server, verify it:
    versions or distros.
 4. **Check the rule file** — use the exact syntax
    from the loaded `rules/<family>.md` file.
+
+**The tools you know best are the trap.** `ps`,
+`sed`, `date`, `stat`, `du`, `top` and `grep` take
+different flags on the BSDs, macOS and BusyBox than
+on GNU/Linux, and the GNU form is the one you will
+reach for. On such a host, read the man page lines
+of every flag before its first use in the session,
+in the same SSH call:
+
+    man ps | col -b | grep -A2 -e '-m'
+
+A flag that sorts or selects counts as much as one
+that changes something: a wrong sort gives a
+confident wrong answer. When the man page leaves a
+meaning open (OpenBSD `ps -m` sorts by "memory
+usage", which is the virtual size), print the
+column you mean and sort it yourself.
 
 ## Rule Overrides
 
@@ -761,8 +779,11 @@ system journal and mirror to local changelog.
 
 Read `rules/server-memory.md`. Each server gets
 `memory/servers/<hostname>/` with `memory.md`,
-`changelog.log`, and optionally `todo.md`. Update
-memory immediately after any system change, then run
+`changelog.log`, and optionally `todo.md`. Facts
+that hold for one SSH login only (home, sudo,
+runtimes, crontab) go in `user-<login>.md` beside
+them. Update memory immediately after any system
+change, then run
 `bin/jolitz-memory-lint <hostname>`. Record tags the
 user gives a server as `- Tags:`.
 

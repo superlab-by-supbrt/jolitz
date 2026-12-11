@@ -6,9 +6,9 @@ knows the way back before it changes anything, and does
 nothing without your OK.
 
 A rule set for [Claude Code](https://docs.anthropic.com/en/docs/claude-code)
-or [OpenCode](https://opencode.ai). Linux, FreeBSD, NetBSD, AIX
-and macOS, over SSH or on the local machine. MIT, every feature
-included, no paid edition.
+or [OpenCode](https://opencode.ai). Linux, FreeBSD, NetBSD,
+OpenBSD, AIX and macOS, over SSH or on the local machine. MIT,
+every feature included, no paid edition.
 
 jolitz runs commands, often as root, on production servers.
 It comes without warranty ([LICENSE](LICENSE)). You read every
@@ -216,9 +216,11 @@ The long form: [docs/safety.md](docs/safety.md).
 | Debian  | Debian, Ubuntu                    | `rules/debian.md`  |
 | RHEL    | RHEL, CentOS, Fedora, Rocky, Alma | `rules/rhel.md`    |
 | SUSE    | openSUSE, SLES                    | `rules/suse.md`    |
+| Arch    | Arch Linux, CachyOS, EndeavourOS  | `rules/arch.md`    |
 | macOS   | Apple Silicon and Intel           | `rules/macos.md`   |
 | FreeBSD | all versions                      | `rules/freebsd.md` |
 | NetBSD  | 10.x and 11.x                     | `rules/netbsd.md`  |
+| OpenBSD | checked on 8.0                    | `rules/openbsd.md` |
 | Unraid  | observed on 7.3                   | `rules/unraid.md`  |
 | AIX     | 7.2 and 7.3 (new, see below)      | `rules/aix.md`     |
 

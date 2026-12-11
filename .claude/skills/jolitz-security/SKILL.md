@@ -9,7 +9,7 @@ description: Run a jolitz security audit on a server — SSH
   "security review", "hardening check", or to "audit security on
   <host>". Do NOT auto-invoke on generic phrases like "check
   server <host>". Covers Linux (Debian, Ubuntu, RHEL, CentOS,
-  Fedora, SUSE) and macOS (SIP, FileVault, Gatekeeper).
+  Fedora, SUSE, Arch, CachyOS) and macOS (SIP, FileVault, Gatekeeper).
 ---
 
 # jolitz-security
@@ -57,7 +57,8 @@ applies before any of this runs.
 
 ## Scope and limits
 
-- Linux (Debian, Ubuntu, RHEL, CentOS, Fedora, SUSE) and
+- Linux (Debian, Ubuntu, RHEL, CentOS, Fedora, SUSE, Arch,
+  CachyOS) and
   macOS are fully covered by the references below.
 - FreeBSD baselines are not yet covered. On a FreeBSD host,
   do not silently skip: run the closest equivalent checks
@@ -66,6 +67,13 @@ applies before any of this runs.
   for SSH hardening, `find / -perm -4000` for SUID, sysctl
   `security.*` knobs) and state in the report that FreeBSD
   has no baseline reference yet.
+- OpenBSD has no baseline either. Same procedure with
+  `syspatch -c` for missing base patches, `pfctl -sr` for the
+  firewall (the stock ruleset passes everything inbound, see
+  `rules/openbsd.md`), `sshd -T`, `cat /etc/doas.conf`,
+  `find / -perm -4000`, `sysctl kern.securelevel` and root's
+  mail from security(8); say that OpenBSD has no baseline
+  reference yet.
 
 ## Cross-references
 

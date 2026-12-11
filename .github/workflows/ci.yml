@@ -60,6 +60,13 @@ jobs:
       - name: Start screen tests
         run: sh tests/start-banner-test.sh
 
+      # port-check.md, activity-check.md and the other
+      # cross-cutting rules point to sections of the OS files by
+      # name. An OS file without one leaves jolitz with no
+      # command on that host.
+      - name: OS rule files carry every section
+        run: sh bin/jolitz-lint-rules
+
       - name: Validate tracked JSON files
         run: |
           git ls-files '*.json' | while read -r f; do

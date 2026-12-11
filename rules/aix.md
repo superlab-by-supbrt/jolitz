@@ -138,6 +138,28 @@ Controller (SRC).
   `syslog.conf` entry as a change of its own
   (backup, `refresh -s syslogd`).
 
+## Journal
+
+No `journalctl`. A `logger -t jolitz` line lands in
+a file only when a `syslog.conf` entry matches (see
+Logs). Read that file with `grep jolitz <file>`.
+Without such an entry the host holds no jolitz
+lines: the local changelog is the only record, and
+the activity check says so.
+
+## Sections Not Covered Yet
+
+Service Classes, Listening Ports and Rollback Timer
+have no AIX commands here: none has run on an AIX
+host. The rules that point to those sections
+(`rules/port-check.md`,
+`rules/service-class-check.md`,
+`rules/rollback-timer.md`) get no command from this
+file. Read the man page of what you are about to
+run, use the generic rollback variant only after
+checking `nohup` and the pid path on the host, and
+tell the user the step is unverified on AIX.
+
 ## Firewall
 
 AIX filters with the IP security filter, not with a

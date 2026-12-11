@@ -1,5 +1,44 @@
 # Changelog
 
+## 3.9.2-jolitz.1 — 2026-12-11
+
+Merge of heinzel 3.9.2 (from 3.3.3). No Pro refusals, no
+extension loader and no `pro/` overlay came along.
+
+- **OpenBSD.** `rules/openbsd.md` (checked on 8.0), with
+  `rules/bsd.md` for what the three BSDs share. The guard
+  knows `disklabel` and `bsdlabel` write forms, `installboot`
+  (but `-n`), `/etc/doas.conf`, `user del` and `group del`,
+  and the raw disks `/dev/rsd*`, `/dev/wd*`, `/dev/rwd*`.
+  Housekeeping has no OpenBSD baseline yet and says so.
+- **Arch Linux, CachyOS, EndeavourOS.** `rules/arch.md`;
+  housekeeping reports the age of the last full upgrade.
+- **Every OS file has the same sections.** Version
+  Detection, Package Manager, Firewall, Automatic Security
+  Updates, Service Manager, Service Classes, Listening Ports,
+  Journal, Rollback Timer, Common Pitfalls; `rules/linux.md`
+  holds what every systemd Linux shares. The cross-cutting
+  rules (`port-check`, `activity-check`, `rollback-timer`,
+  `service-class-check`) point to those sections instead of
+  one branch per OS. `bin/jolitz-lint-rules` checks it, CI
+  runs it. `rules/aix.md` is not in that lint yet.
+- **Memory per SSH login.** Facts that hold for one login
+  (home, sudo, runtimes, crontab) go in
+  `memory/servers/<host>/user-<login>.md`. The hub does not
+  sync these files.
+- **Guard: `fdisk -l` is a listing only without a block
+  count.** On OpenBSD `-l` takes one. `fdisk -u` is denied in
+  every form, also Linux's unit switch. An exemption in a
+  shell comment (`fdisk /dev/sda # -l`) no longer counts.
+- **Guard: `ssh-copy-id` is denied** like other access work
+  and passes with the operator override.
+- **Familiar tools on other systems.** Before the first use
+  of a `ps`, `sed`, `date`, `stat`, `du`, `top` or `grep` flag
+  on a BSD, macOS or BusyBox host, jolitz reads its man page
+  lines (`AGENTS.md` → Verify Before Running).
+- **A check exits 0 when it ran**, whatever it found
+  (`rules/verify-before-reporting.md`).
+
 ## 3.3.3-jolitz.23 — 2026-11-03
 
 - **The rules live in `AGENTS.md`.** OpenCode reads it

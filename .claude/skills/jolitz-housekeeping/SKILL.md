@@ -9,7 +9,7 @@ description: Run a jolitz housekeeping (health) inspection on a
   <host>", or "do routine inspection". Do NOT auto-invoke for
   ambiguous requests like "check server <host>" — that's
   reserved for quick queries. Covers Linux (Debian, Ubuntu, RHEL,
-  CentOS, Fedora, SUSE), FreeBSD, NetBSD and macOS.
+  CentOS, Fedora, SUSE, Arch, CachyOS), FreeBSD, NetBSD and macOS.
 ---
 
 # jolitz-housekeeping
@@ -88,14 +88,20 @@ Read on demand, only when the relevant section applies:
 
 ## Scope and limits
 
-- Linux (Debian, Ubuntu, RHEL, CentOS, Fedora, SUSE),
-  FreeBSD, NetBSD and macOS are covered by the baseline
-  references above. On NetBSD every remote command starts
-  with the PATH export from `rules/netbsd.md`. Unraid hosts:
-  `rules/unraid.md` first.
+- Linux (Debian, Ubuntu, RHEL, CentOS, Fedora, SUSE, Arch,
+  CachyOS), FreeBSD, NetBSD and macOS are covered by the
+  baseline references above. On NetBSD every remote command
+  starts with the PATH export from `rules/netbsd.md`. Unraid
+  hosts: `rules/unraid.md` first.
 - The BSD baselines have no `needrestart` equivalent: a
   daemon upgraded by `pkg` or `pkgin` keeps its old binary
   until restarted, and the report says which ones.
+- OpenBSD has no baseline yet. Do not skip silently: run
+  `syspatch -c`, the reboot-pending comparison from
+  `rules/openbsd.md`, `pkg_add -un`, `pfctl -sr`, `df -h` per
+  mount point, `swapctl -l`, `uptime`, `rcctl ls failed` and
+  `ntpctl -s status`, and say in the report that OpenBSD has
+  no baseline reference yet.
 
 ## Custom checks
 

@@ -28,6 +28,10 @@ The synced set, byte-identical to the files in `memory/`:
 - `network.md`;
 - `audits/<YYYY-MM-DD-HHMM>.json`.
 
+`servers/<host>/user-<login>.md` (`rules/server-memory.md` →
+Per-login memory) is not synced: it describes one person's
+login and stays on that workstation.
+
 The hub parses them for its pages (hosts, changes, to-dos,
 links, audit values). It rewrites a file only for the edits its
 UI allows (to-dos, owner, tags, links), each as a new version

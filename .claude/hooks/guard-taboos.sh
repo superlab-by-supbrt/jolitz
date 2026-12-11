@@ -44,9 +44,10 @@
 #     /sys/firmware/efi/efivars/
 #   - accounts and sudo: deleting an account or a group
 #     (rmuser and rmgroup on AIX), visudo, vipw/vigr, any
-#     write to sudoers(.d/) or to the account files
-#     (/etc/passwd, shadow, group, master.passwd, AIX's
-#     /etc/security/{passwd,group,user,limits})
+#     write to sudoers(.d/), to doas.conf or to the account
+#     files (/etc/passwd, shadow, group, master.passwd, AIX's
+#     /etc/security/{passwd,group,user,limits}), ssh-copy-id
+#     (copying a key to another host or account)
 #   - AIX: the volume manager commands that destroy data
 #     (mkvg/extendvg -f, rmlv, reducevg -d, rmfs, chpv -c/-C),
 #     the boot list and image (bootlist without -o, bosboot -a,
@@ -382,7 +383,8 @@ hit_i() {
 # /dev/shm or /dev/disk/by-id (all of which are ordinary and
 # must stay usable).
 # AIX: /dev/hdiskN falls under hd, its raw twin is /dev/rhdiskN.
-DEV='/dev/(sd|vd|xvd|hd|nvme|mmcblk|nbd|loop|da|ada|nda|r?h?disk[0-9])'
+# NetBSD and OpenBSD: sd and wd, with the raw twins rsd and rwd.
+DEV='/dev/(r?sd|vd|xvd|hd|r?wd|nvme|mmcblk|nbd|loop|da|ada|nda|r?h?disk[0-9])'
 
 # Any SSH key file, OR the directory that holds them. The
 # directory belongs in here because re-permissioning or removing
@@ -444,7 +446,10 @@ EDITOR='(vi|vim|nvim|nano|emacs|ed|ex)'
 # files, where a direct write bypasses every check useradd and
 # passwd make; and the firmware variables, where a deleted entry
 # has bricked boards. All three stay readable.
-SUDOERS='/etc/sudoers(\.d(/[[:alnum:]_.-]*)?)?'
+#
+# /etc/doas.conf is OpenBSD's sudoers: one file, no drop-ins, and
+# a write to it grants or revokes root the same way.
+SUDOERS='/etc/(sudoers(\.d(/[[:alnum:]_.-]*)?)?|doas\.conf)'
 # AIX keeps the hashes and the account attributes under
 # /etc/security, as files without an extension. The boundary
 # keeps Linux PAM's /etc/security/limits.conf and group.conf out.
@@ -529,7 +534,13 @@ _hit_without() {
       line = $0
       while (match(line, cmd)) {
         if (RLENGTH <= 0) break
-        if (substr(line, RSTART) !~ exempt) { bare = 1; exit }
+        # A shell comment is not part of the invocation: without
+        # this cut, fdisk /dev/sda # -l counted as a listing.
+        # Cutting at a # that sits inside quotes only removes a
+        # possible exemption, so it errs towards blocking.
+        rest = substr(line, RSTART)
+        sub(/[ \t]#.*$/, "", rest)
+        if (rest !~ exempt) { bare = 1; exit }
         line = substr(line, RSTART + RLENGTH)
       }
     }
@@ -729,8 +740,8 @@ with a file-edit tool as much as with a command"
 and partition table"
   fi
   if target_hit "$SUDOERS"; then
-    deny "writing sudoers or a sudoers.d file grants or revokes \
-root rights; edit it with visudo -f and the operator's \
+    deny "writing sudoers, a sudoers.d file or doas.conf grants or \
+revokes root rights; edit it with visudo -f and the operator's \
 JOLITZ_GUARD_DISABLE"
   fi
   if target_hit "$ACCOUNTS"; then
@@ -1264,6 +1275,48 @@ if hit_without '(^|[^[:alnum:]_.-])fdisk([^[:alnum:]_.-]|$)' \
   '(^|[[:space:]])-l'; then
   deny "fdisk without -l opens the partition table for writing"
 fi
+# On OpenBSD -l takes a block count (fdisk -iy -l 20000 sd0) and
+# lists nothing, so -l followed by a number is no exemption. The
+# number must end the word: fdisk -l 2>/dev/null is a listing.
+# The number may be quoted or come from a variable, which nobody
+# sees before it runs: both count. And a flag group with one of
+# the OpenBSD write flags (-A -e -g -i -R -u) is a write whatever
+# else the line holds. Five of them exist on no Linux fdisk. -u
+# does (display units, sectors by default for years), and that
+# form is given up: it is the only write left that a hidden
+# word behind -l could ride on, so denying it closes the set.
+FDISK='(^|[^[:alnum:]_.-])fdisk([[:space:]]+[^[:space:];|&]+)*[[:space:]]+["'\''\\$]*-'
+#
+# So -l is a listing only when a path, another flag or nothing
+# follows it. Any other word (a number, bare or wrapped, a
+# variable, a backtick, +2048, a disk name without /dev/) may be
+# the block count. A number right before > is a redirect
+# (2>/dev/null) and stays allowed. And a redirect target that
+# starts with a dash (> -l) is a file name, not a flag.
+if hit "$FDISK"'[[:alnum:]"'\''\\]*l["'\''\\]*[[:space:]]+["'\''\\[:space:]]*[^-/[:space:];|&<>)"'\''\\0-9]' \
+  || hit "$FDISK"'[[:alnum:]"'\''\\]*l["'\''\\]*[[:space:]]*["'\''\\[:space:]]*[0-9]+([^0-9>&]|$)' \
+  || hit "$FDISK"'[[:alnum:]"'\''\\]*[AegiRu]' \
+  || hit '(^|[^[:alnum:]_.-])fdisk([[:space:]]+[^[:space:];|&]+)*[[:space:]]*[<>]+[[:space:]]*["'\''\\]*-'
+then
+  deny "fdisk -l with a block count is the OpenBSD geometry \
+option, not a listing, and -A -e -g -i -R -u write the table or \
+the boot code (plain fdisk -l lists)"
+fi
+# The BSD label editors (OpenBSD and NetBSD disklabel, FreeBSD
+# bsdlabel). The label is the partition table there. Their write
+# flags differ per system, so the READ set is the closed one: a
+# flag group with any letter outside A c d h p r t v counts as a
+# write, and that fails closed for -n and -T as well. The flags
+# must sit in the same invocation, after the command: no ; | &
+# between them, so grep -E behind a pipe does not count. A word
+# that starts with a quote, a backslash or a $ could be any
+# flag once the shell has unwrapped it, so it counts as a write
+# too, and so does a quote in the middle of a flag group.
+if hit '(^|[^[:alnum:]_.-])(disklabel|bsdlabel)([[:space:]]+[^[:space:];|&]+)*[[:space:]]+(-[Acdhprtv]*[^Acdhprtv[:space:]]|[^[:alnum:][:space:];|&/._>-])'
+then
+  deny "disklabel in a write form modifies the partition table \
+(disklabel <disk> and disklabel -h <disk> read it)"
+fi
 # cfdisk has no read-only mode at all: it is the curses editor.
 if hit '(^|[^[:alnum:]_.-])cfdisk([^[:alnum:]_.-]|$)'; then
   deny "cfdisk is an interactive partition editor with no \
@@ -1490,6 +1543,18 @@ if hit_without '(^|[^[:alnum:]_.-])bless([^[:alnum:]_.-]|$)' \
 (bless --info and --getBoot read it); boot work needs the \
 operator override JOLITZ_GUARD_DISABLE"
 fi
+# OpenBSD and NetBSD write their boot blocks with installboot;
+# -n is the dry run on both. It counts only in the option list
+# right behind the command, so a -n further down the line (an
+# argument, another word) exempts nothing. Only the flags
+# without an argument (c n p v) may stand before or beside it:
+# -r takes one, so in -r -n the -n is the root directory.
+if hit_without '(^|[^[:alnum:]_.-])installboot([^[:alnum:]_.-]|$)' \
+  '^[^[:alnum:]]?installboot([[:space:]]+-[cnpv]+)*[[:space:]]+-[cpv]*n[cnpv]*([[:space:]"'\'']|$)'; then
+  deny "installboot rewrites the boot blocks (installboot -n is \
+the dry run); boot work needs the operator override \
+JOLITZ_GUARD_DISABLE"
+fi
 if hit '(^|[^[:alnum:]_.-])efivar([^[:alnum:]_.-]|$)' \
   && hit '(^|[[:space:]])(-w|--write|-a|--append)([[:space:]]|$)'; then
   deny "efivar -w writes a firmware variable; boot work needs the \
@@ -1561,6 +1626,7 @@ fi
 # with the prompt: nothing breaks, and a reset is jolitz's own
 # everyday work (rules/ethics.md).
 if hit '(^|[^[:alnum:]_.-])(userdel|deluser|luserdel|groupdel|delgroup|lgroupdel|rmuser|rmgroup)([^[:alnum:]_.-]|$)' \
+  || hit '(^|[^[:alnum:]_.-])(user|group)[[:space:]]+del([^[:alnum:]_-]|$)' \
   || hit '(^|[^[:alnum:]_.-])pw[[:space:]]+(userdel|groupdel|user[[:space:]]+del|group[[:space:]]+del)([^[:alnum:]_-]|$)' \
   || hit '(^|[^[:alnum:]_.-])sysadminctl[[:space:]].*-deleteUser([^[:alnum:]_-]|$)' \
   || hit '(^|[^[:alnum:]_.-])dscl[[:space:]].*-delete[[:space:]]+/(Users|Groups)/'
@@ -1580,6 +1646,16 @@ if hit '(^|[^[:alnum:]_.-])(vipw|vigr)([^[:alnum:]_.-]|$)'; then
   deny "vipw and vigr edit the account files in place; account \
 work needs the operator override JOLITZ_GUARD_DISABLE"
 fi
+# ssh-copy-id widens access rather than locking anyone out: it
+# puts a key on another host or account. That is access work like
+# a sudoers line, so it takes the operator's override; the write
+# rules on KEY already stop a hand-made append. Accepted false
+# positive: man ssh-copy-id.
+if hit '(^|[^[:alnum:]_.-])ssh-copy-id([^[:alnum:]_.-]|$)'; then
+  deny "ssh-copy-id puts a key on another host or account; copying \
+keys is access work and needs the operator override \
+JOLITZ_GUARD_DISABLE"
+fi
 if hit "$SUDOERS"; then
   if hit "$ONTO$SUDOERS" \
     || { hit '(^|[^[:alnum:]_-])(sed|perl)([^[:alnum:]_-]|$)' \
@@ -1588,8 +1664,8 @@ if hit "$SUDOERS"; then
     || hit "(^|[^[:alnum:]_-])($CLOBBER|cp)([^[:alnum:]_-]|\$)" \
     || writes_to "$SUDOERS"
   then
-    deny "writing sudoers or a sudoers.d file grants or revokes \
-root rights (cat and visudo -c read it); sudo work needs the \
+    deny "writing sudoers, a sudoers.d file or doas.conf grants or \
+revokes root rights (cat and visudo -c read it); sudo work needs the \
 operator override JOLITZ_GUARD_DISABLE"
   fi
 fi
