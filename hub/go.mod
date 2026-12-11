@@ -2,6 +2,8 @@ module github.com/superlab-by-supbrt/jolitz/hub
 
 go 1.26.0
 
+toolchain go1.27.5
+
 require (
 	github.com/jackc/pgx/v5 v5.13.0
 	modernc.org/sqlite v1.64.0
