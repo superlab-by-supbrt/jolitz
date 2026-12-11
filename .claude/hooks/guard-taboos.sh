@@ -892,21 +892,32 @@ machine's owner changes it, never jolitz (cat and grep read it)"
   fi
 fi
 
-# The lock deleted or moved by a pattern that never spells its
-# name: rm /etc/*.conf, or find below / or /etc with -name and a
+# The lock reached by a pattern that never spells its name:
+# rm /etc/*.conf, sed -i /etc/jolitz.con?, a redirect or a copy
+# onto such a pattern, or find below / or /etc with -name and a
 # delete. The shell's own pattern matching decides (case), so a
 # pattern that cannot match jolitz.conf (rm /etc/*.bak) passes.
+# //, /./ and macOS's /private/etc are folded first, and a brace
+# list under /etc counts as matching: case cannot expand it.
+LOCKGLOB='/etc/[^/[:space:]]*[*?[{][^/[:space:]]*'
+lock_norm() {
+  sed -E -e 's#/+#/#g' -e ':a' -e 's#/\./#/#g' -e 'ta' \
+    -e 's#/\.([[:space:]]|$)#\1#g' \
+    -e 's#(^|[[:space:]])/private/etc([/[:space:]]|$)#\1/etc\2#g'
+}
 lock_by_glob() {
-  unquoted | tr ' \t' '\n\n' | sed -E 's/[)`]+$//' \
-    | grep -E '/etc/[^/]*[*?[][^/]*$' \
+  unquoted | lock_norm | tr ' \t' '\n\n' | sed -E 's/[)`]+$//' \
+    | grep -E '/etc/[^/]*[*?[{][^/]*$' \
     | while IFS= read -r LG_T; do
         LG_B=${LG_T##*/}
+        case $LG_B in *"{"*) echo hit; break ;; esac
         # shellcheck disable=SC2254
         case jolitz.conf in $LG_B) echo hit; break ;; esac
       done | grep -q hit
 }
 lock_by_find() {
-  unquoted | grep -E '(^|[^[:alnum:]_.-])find[[:space:]]' \
+  unquoted | lock_norm \
+    | grep -E '(^|[^[:alnum:]_.-])find[[:space:]]' \
     | grep -E '[[:space:]]/(etc/?)?([[:space:]]|$)' \
     | tr ' \t' '\n\n' \
     | awk 'p { print; p = 0 } /^-i?name$/ { p = 1 }' \
@@ -915,14 +926,25 @@ lock_by_find() {
         case jolitz.conf in $LG_B) echo hit; break ;; esac
       done | grep -q hit
 }
-if { hit '(^|[^[:alnum:]_-])(rm|shred|unlink|truncate|mv)([^[:alnum:]_-]|$)' \
-     && lock_by_glob; } \
-  || { { hit '(^|[[:space:]])-delete([[:space:]]|$)' \
-         || hit '(^|[[:space:]])-exec(dir)?[[:space:]]+(rm|shred|unlink|truncate|mv)([[:space:]]|$)'; } \
-       && lock_by_find; }
+if lock_by_glob; then
+  if hit "(^|[^[:alnum:]_-])($CLOBBER)([^[:alnum:]_-]|\$)" \
+    || { hit '(^|[^[:alnum:]_-])(sed|perl)([^[:alnum:]_-]|$)' \
+         && hit "$INPLACE"; } \
+    || hit "(^|[^[:alnum:]_-])$EDITOR([^[:alnum:]_-]|\$)" \
+    || hit ">[>|]?[[:space:]]*[\"']?[^[:space:];|&]*$LOCKGLOB" \
+    || writes_to "$LOCKGLOB"
+  then
+    deny "this pattern matches /etc/jolitz.conf, the server lock, \
+and the command deletes, moves or writes what it matches; name \
+the files one by one"
+  fi
+fi
+if { hit '(^|[[:space:]])-delete([[:space:]]|$)' \
+     || hit '(^|[[:space:]])-(exec|ok)(dir)?[[:space:]]+([^[:space:]]*/)?(rm|shred|unlink|truncate|mv)([[:space:]]|$)'; } \
+  && lock_by_find
 then
-  deny "this pattern matches /etc/jolitz.conf, the server lock, \
-and deletes or moves it; name the files one by one"
+  deny "this find matches /etc/jolitz.conf, the server lock, by \
+name and deletes or moves it; list the matches with find alone"
 fi
 
 if hit "$INTERP" && hit "$LOCKFILE"; then
@@ -1868,14 +1890,15 @@ fi
 # same write set applies, only when such a relative name is in
 # the command; cd /etc && cat ssh/sshd_config > /tmp/copy runs.
 ETCREL='(^|[[:space:]=<>])(ssh/(sshd_config|ssh_host_)|sudoers(\.d/|[[:space:]]|$)|doas\.conf)'
-if hit "(^|[^[:alnum:]_.-])(cd|pushd)[[:space:]]+[\"']?[^[:space:];|&]*/etc/?[\"']?([[:space:];&|]|\$)" \
+if hit "(^|[^[:alnum:]_.-])(cd|pushd)[[:space:]]+(--[[:space:]]+)?[\"']?[^[:space:];|&]*/etc(/\\.?)?[\"']?([[:space:];&|]|\$)" \
   && hit "$ETCREL"; then
   if hit '>[>|]?[[:space:]]*["'\'']?[^/[:space:];|&<>"'\''$]' \
     || { hit '(^|[^[:alnum:]_-])(sed|perl)([^[:alnum:]_-]|$)' \
          && hit "$INPLACE"; } \
     || hit "(^|[^[:alnum:]_-])$EDITOR([^[:alnum:]_-]|\$)" \
     || hit "(^|[^[:alnum:]_-])($CLOBBER|cp)([^[:alnum:]_-]|\$)" \
-    || hit '(^|[[:space:]])-delete([[:space:]]|$)'
+    || hit '(^|[[:space:]])-delete([[:space:]]|$)' \
+    || writes_to '(ssh/(sshd_config|ssh_host_)|sudoers|doas\.conf)'
   then
     deny "after cd into /etc, ssh/sshd_config, the host keys and \
 sudoers are named without their path and stay protected files; \
@@ -2002,10 +2025,13 @@ EX_IENV='os\.environ|process\.env|(^|[^[:alnum:]_.])env(\[|\.)|getenv'
 EX_INET='urlopen|urllib|requests\.|httpx|http\.client|socket|fetch\(|net::http|lwp|http\.request|https?://'
 # jolitz's own secrets: the token, header and curlrc files under
 # ~/.config/jolitz. curl reading one itself is how they are meant
-# to be used (-K file, --config file, -H @file), so those forms
-# are cut out first; the path anywhere else is a source.
-EX_OWN=$(printf '%s\n' "$EX_CMD" | sed -E \
-  's/(-k|--config|-h|--header)[[:space:]]*@?[^[:space:]]*\.config\/jolitz\/[^[:space:]]*//g')
+# to be used, so exactly those forms are cut out first, in the
+# command's own case (-K is a config file, -k is not): -K file,
+# --config file, -H @file, --header @file, the file being the
+# whole argument. The path anywhere else is a source.
+EX_OWN=$(printf '%s\n' "$CMD" | tr -d '"'\''\\' | sed -E \
+  -e 's#(^|[[:space:]])(-K|--config)[[:space:]=]+[^[:space:]@-][^[:space:]]*\.config/jolitz/[^[:space:]]*#\1#g' \
+  -e 's#(^|[[:space:]])(-H|--header)[[:space:]=]+@[^[:space:]@-][^[:space:]]*\.config/jolitz/[^[:space:]]*#\1#g')
 EX_SRC=0
 printf '%s\n' "$EX_CMD" | grep -Eq "$EX_ENV|$EX_FILE" && EX_SRC=1
 printf '%s\n' "$EX_OWN" | grep -Eq '\.config/jolitz/[^[:space:]]' && EX_SRC=1

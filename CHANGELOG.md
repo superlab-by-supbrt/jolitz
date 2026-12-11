@@ -10,7 +10,7 @@ is from the tool's man page.
   `setenv` (csh, tcsh), fish's `set -x` / `--export` and
   `launchctl setenv` with `JOLITZ_GUARD_DISABLE`, in a command
   and in a file edit. `unsetenv`, `set -e` and `set -q` pass.
-- **The server lock deleted by a pattern:** `rm /etc/*.conf`,
+- **The server lock reached by a pattern:** `rm /etc/*.conf`,
   `rm /etc/joli*`, `find /etc -name 'jolitz*' -delete`. The
   shell's own matching decides, so `rm /etc/*.bak` passes.
   Always on.
