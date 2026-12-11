@@ -307,16 +307,24 @@ func (s *server) login(w http.ResponseWriter, r *http.Request) {
 		s.render(w, http.StatusUnauthorized, "login", loginPage{base: b, OIDC: s.cfg.OIDC != nil})
 		return
 	}
+	// The cookie holds a browser session, never the token: a
+	// cookie that leaks is not an API credential, and logout
+	// ends it on the server.
+	secret, err := s.cfg.Store.StartWebSession(u.Name, TokenSessionTTL)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
 	http.SetCookie(w, &http.Cookie{
-		Name: api.CookieName, Value: token, Path: "/", HttpOnly: true, Secure: isTLS(r),
-		SameSite: http.SameSiteLaxMode, MaxAge: 30 * 24 * 3600,
+		Name: api.CookieName, Value: secret, Path: "/", HttpOnly: true, Secure: isTLS(r),
+		SameSite: http.SameSiteLaxMode, MaxAge: int(TokenSessionTTL.Seconds()),
 	})
 	http.Redirect(w, r, "/", http.StatusSeeOther)
 }
 
 func (s *server) logout(w http.ResponseWriter, r *http.Request) {
-	// A browser session from OIDC ends on the server too; a
-	// pasted token stays valid (jolitz-sync uses it).
+	// The browser session ends on the server too; the token
+	// itself stays valid (jolitz-sync uses it).
 	if c, err := r.Cookie(api.CookieName); err == nil && c.Value != "" {
 		if err := s.cfg.Store.EndWebSession(c.Value); err != nil {
 			log.Printf("ui: logout: %v", err)

@@ -231,11 +231,13 @@ token without `sub` is refused. `user unbind NAME` clears the
 binding and ends the user's browser sessions; the next OIDC login
 binds it again. `user list` marks bound users `oidc: bound`. With
 `username_claim = "email"` the token must also carry
-`email_verified: true`. A good login sets the same `jolitz_hub`
-cookie as the token login, holding a random browser session the
-hub stores as SHA-256 for twelve hours; logout and `user rm` end
-it. The session works for the UI and for the API calls the
-browser makes with the cookie, never as a bearer token.
+`email_verified: true`. A good login sets the `jolitz_hub`
+cookie, holding a random browser session the hub stores as
+SHA-256 for twelve hours; logout and `user rm` end it. The token
+login sets the same kind of cookie for thirty days: the token
+itself never stays in the browser. The session works for the UI
+and for the API calls the browser makes with the cookie, never
+as a bearer token.
 
 ## Jobs
 
@@ -471,7 +473,8 @@ todo.md|rules.md)`, `servers/<alias>`, `network.md`,
 
 ## UI
 
-`/login` (paste the token once; HttpOnly cookie, `Secure` behind
+`/login` (paste the token; it is exchanged for a browser session
+in an HttpOnly cookie, `Secure` behind
 TLS, SameSite=Lax; with `[oidc]` also the issuer's login through
 `/oidc/login` and `/oidc/callback`), `/` fleet with filter bar, presence strip
 and the network links to add or remove, `/hosts/<name>`

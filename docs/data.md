@@ -56,7 +56,10 @@ sessions. `user.md`, `blacklist.md`, `readonly.md` and
 `opencode.json` are never shared; back them up. Shared
 memory is read by jolitz as settings: `rules.md` overrides,
 mail recipients, send and install policies. Review it like
-code before you pull it.
+code before you pull it. With a team hub there is no such
+review: every member with the operator role can push a
+`rules.md` that the others' sessions pull and follow. Give
+that role only to people you would let edit your rules.
 
 ## Your own rules
 

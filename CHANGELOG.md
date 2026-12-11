@@ -1,5 +1,22 @@
 # Changelog
 
+## 3.9.2-jolitz.3 — 2026-12-11
+
+- **Hub: the token login no longer leaves the token in the
+  browser.** `/login` exchanges it for a browser session, as
+  the OIDC login already did: a random secret, stored as
+  SHA-256, thirty days, ended by logout. A cookie that leaks is
+  no API credential. Browsers logged in before keep working
+  until their old cookie runs out.
+- **Hub dependencies updated:** pgx 5.13.0, modernc sqlite
+  1.64.0, `golang.org/x/*`.
+- **CI runs `govulncheck`** on the hub, and Dependabot proposes
+  updates for the Go modules and the pinned Actions weekly.
+- **`SECURITY.md`:** where to report a hole in the guard, a
+  rule or the hub, and what the guard does not claim.
+- **`docs/data.md` says who can change your rules through a
+  hub:** every member with the operator role.
+
 ## 3.9.2-jolitz.2 — 2026-12-11
 
 The guard knows more names for effects it already denied.
