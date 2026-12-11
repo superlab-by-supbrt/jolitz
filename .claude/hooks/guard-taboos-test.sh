@@ -1815,22 +1815,6 @@ else
   echo "SKIP: file-edit tool checks need jq to build fixtures"
 fi
 
-# Every file-edit tool must be registered, and in file mode:
-# without the argument the guard would scan the written text as
-# a command line.
-if first; then
-for TOOL in Edit Write NotebookEdit; do
-  if grep -A8 "\"matcher\": *\"[A-Za-z|]*${TOOL}[A-Za-z|]*\"" \
-      "$CLAUDE_DIR/settings.json" \
-    | grep -q 'guard-taboos\.sh\\" file"'; then
-    PASS=$((PASS + 1))
-  else
-    FAIL=$((FAIL + 1))
-    echo "FAIL: settings.json does not run the guard in file" \
-      "mode for $TOOL"
-  fi
-done
-
 # --- OpenBSD (and the other BSDs' label tools) ------------------
 # The same effects through OpenBSD's own tools: disklabel is its
 # partition editor, installboot its boot loader writer, doas.conf
@@ -1935,6 +1919,22 @@ check pass 'syspatch -c'
 check pass 'sysctl hw.disknames'
 check pass 'pfctl -nf /etc/pf.conf'
 check pass 'rcctl ls on'
+
+# Every file-edit tool must be registered, and in file mode:
+# without the argument the guard would scan the written text as
+# a command line.
+if first; then
+for TOOL in Edit Write NotebookEdit; do
+  if grep -A8 "\"matcher\": *\"[A-Za-z|]*${TOOL}[A-Za-z|]*\"" \
+      "$CLAUDE_DIR/settings.json" \
+    | grep -q 'guard-taboos\.sh\\" file"'; then
+    PASS=$((PASS + 1))
+  else
+    FAIL=$((FAIL + 1))
+    echo "FAIL: settings.json does not run the guard in file" \
+      "mode for $TOOL"
+  fi
+done
 
 # Every guard entry must block when the hook itself fails: a hook
 # that crashes, times out or finds no jq fails OPEN unless the
