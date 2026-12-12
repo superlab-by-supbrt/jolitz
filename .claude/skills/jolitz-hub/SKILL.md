@@ -139,7 +139,7 @@ Host memory (`memory/servers/<host>/memory.md`), written by
 `install`:
 
 ```markdown
-- Services: jolitz-hub 3.3.3-jolitz.8
+- Services: jolitz-hub 4.0.0
 - Hub: https://hub.example.com
 - jolitz-hub: port 7331 (tcp, 127.0.0.1)
 - Web server: caddy

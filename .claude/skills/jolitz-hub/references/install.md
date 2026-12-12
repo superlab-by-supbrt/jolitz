@@ -5,7 +5,7 @@ port check, backup, changelog, `Way back:`. The commands below
 run on the host over SSH with the options of `AGENTS.md` → SSH
 Options, as root or via `rules/privilege-escalation.md`. Example
 values throughout: host `ops.example.com`, URL
-`https://hub.example.com`, version `3.3.3-jolitz.8`, first admin
+`https://hub.example.com`, version `4.0.0`, first admin
 `alice`. Replace them with the real ones.
 
 ## 1. Pipeline and facts
@@ -92,7 +92,7 @@ values throughout: host `ops.example.com`, URL
 Show one list before the first change:
 
 1. download `jolitz-hub_linux_amd64` and `SHA256SUMS` from the
-   release `v3.3.3-jolitz.8`, verify the checksum;
+   release `v4.0.0`, verify the checksum;
 2. system user `jolitz-hub`, `/var/lib/jolitz-hub` mode 750;
 3. `/usr/local/bin/jolitz-hub`;
 4. with PostgreSQL or OIDC: `hub.toml`, the operator's DSN and
@@ -118,9 +118,9 @@ On the host (or on the workstation when step 1.6 said so):
 mkdir -p /root/jolitz-scratch/jolitz-hub
 cd /root/jolitz-scratch/jolitz-hub
 curl -fsSL -o jolitz-hub_linux_amd64 \
-  https://github.com/superlab-by-supbrt/jolitz/releases/download/v3.3.3-jolitz.8/jolitz-hub_linux_amd64
+  https://github.com/superlab-by-supbrt/jolitz/releases/download/v4.0.0/jolitz-hub_linux_amd64
 curl -fsSL -o SHA256SUMS \
-  https://github.com/superlab-by-supbrt/jolitz/releases/download/v3.3.3-jolitz.8/SHA256SUMS
+  https://github.com/superlab-by-supbrt/jolitz/releases/download/v4.0.0/SHA256SUMS
 sha256sum --check --ignore-missing SHA256SUMS
 ```
 
@@ -608,7 +608,7 @@ session continues with `join`.
 `rules/service-class-check.md`):
 
 ```markdown
-- Services: jolitz-hub 3.3.3-jolitz.8
+- Services: jolitz-hub 4.0.0
 - Hub: https://hub.example.com
 - jolitz-hub: port 7331 (tcp, 127.0.0.1)
 - Web server: caddy
