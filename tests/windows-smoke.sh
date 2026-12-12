@@ -102,6 +102,20 @@ if PATH="$NOJQ_PATH" command -v bash >/dev/null 2>&1 \
       transcript_path:($t + "\\.claude\\projects\\p\\s.jsonl"),
       cwd:$c, tool_name:"Bash",
       tool_input:{command:"mkfs.ext4 /dev/sda1"}}')
+  # The full matrix takes this PATH only when it holds every tool
+  # the hook calls; otherwise it copies them, eight shards at a
+  # time, and fills the runner's disk. Name what is missing.
+  for t in sh sed awk grep tr cat cut date mkdir; do
+    if PATH="$NOJQ_PATH" command -v "$t" >/dev/null 2>&1; then
+      PASS=$((PASS + 1))
+    else
+      FAIL=$((FAIL + 1))
+      echo "FAIL: $t is not on the PATH without jq's directory"
+      echo "  with it: $(command -v "$t" 2>&1)"
+      echo "  dropped from PATH:$DROPPED"
+    fi
+  done
+  df -h /tmp 2>/dev/null | tail -n 1 | sed 's/^/  disk for \/tmp: /'
   ERRF=$(mktemp)
   # Once as Claude Code starts the hook (bash), once as the full
   # matrix does (sh).
