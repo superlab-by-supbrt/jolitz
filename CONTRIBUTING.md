@@ -22,6 +22,12 @@ Bug reports, ideas and pull requests are welcome.
   `ssh host "…"`, and one with the override set when
   the rule is meant to hold even then. CI runs the
   matrix.
+- A new operating system is one file in `rules/`
+  with the sections `bin/jolitz-lint-rules` lists,
+  one row in `rules/os-detection.md` and one in the
+  README. The other rule files point to those
+  sections by name: do not add a branch per OS to
+  them. CI runs the lint.
 - A rule names the effect it guards against, never a
   list of binaries. See the head of the hook for why.
 - `rules/ethics.md` is not up for change in this

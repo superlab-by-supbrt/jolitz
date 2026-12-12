@@ -56,6 +56,6 @@ production servers, pin a release and move it yourself:
 ```bash
 bin/jolitz-update                       # pull latest
 bin/jolitz-update --check               # check only
-bin/jolitz-update --pin v3.3.3-jolitz.1
+bin/jolitz-update --pin v4.0.0
 bin/jolitz-update --unpin
 ```

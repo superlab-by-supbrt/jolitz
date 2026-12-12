@@ -75,8 +75,9 @@ port (`rules/ssh-port.md` → Known port).
 8. **OS detection.** See `rules/os-detection.md`.
 9. **Server memory file.** Create on first
    contact with the host, read on the first
-   connection of every later session.
-   See `rules/server-memory.md`.
+   connection of every later session, together
+   with `user-<login>.md` for the login in use, if
+   present. See `rules/server-memory.md`.
 10. **Activity check.** On the first connection,
     and again before every change. See
     `rules/activity-check.md`.

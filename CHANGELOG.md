@@ -1,5 +1,128 @@
 # Changelog
 
+## 4.0.0 — 2026-12-12
+
+jolitz counts its own versions from here on: plain semver,
+no longer `<heinzel version>-jolitz.<n>`. 4.0.0 sorts above
+every earlier tag. Which heinzel release a version contains is
+said here: this one contains heinzel 3.9.2.
+
+Behaviour that changes: `fdisk -u`, `ssh-copy-id` and the
+guard blocks listed under Guard are denied without the
+operator override; the hub login cookie is a browser session.
+
+### From heinzel 3.9.2
+
+Merged from 3.3.3. No Pro refusals, no extension loader and
+no `pro/` overlay came along.
+
+- **OpenBSD.** `rules/openbsd.md` (checked on 8.0), with
+  `rules/bsd.md` for what the three BSDs share. The guard
+  knows `disklabel` and `bsdlabel` write forms, `installboot`
+  (but `-n`), `/etc/doas.conf`, `user del` and `group del`,
+  and the raw disks `/dev/rsd*`, `/dev/wd*`, `/dev/rwd*`.
+  Housekeeping has no OpenBSD baseline yet and says so.
+- **Arch Linux, CachyOS, EndeavourOS.** `rules/arch.md`;
+  housekeeping reports the age of the last full upgrade.
+- **Every OS file has the same sections.** Version
+  Detection, Package Manager, Firewall, Automatic Security
+  Updates, Service Manager, Service Classes, Listening Ports,
+  Journal, Rollback Timer, Common Pitfalls; `rules/linux.md`
+  holds what every systemd Linux shares. The cross-cutting
+  rules (`port-check`, `activity-check`, `rollback-timer`,
+  `service-class-check`) point to those sections instead of
+  one branch per OS. `bin/jolitz-lint-rules` checks it, CI
+  runs it. `rules/aix.md` is not in that lint yet.
+- **Memory per SSH login.** Facts that hold for one login
+  (home, sudo, runtimes, crontab) go in
+  `memory/servers/<host>/user-<login>.md`. The hub does not
+  sync these files.
+- **Guard: `fdisk -l` is a listing only without a block
+  count.** On OpenBSD `-l` takes one. `fdisk -u` is denied in
+  every form, also Linux's unit switch. An exemption in a
+  shell comment (`fdisk /dev/sda # -l`) no longer counts.
+- **Guard: `ssh-copy-id` is denied** like other access work
+  and passes with the operator override.
+- **Familiar tools on other systems.** Before the first use
+  of a `ps`, `sed`, `date`, `stat`, `du`, `top` or `grep` flag
+  on a BSD, macOS or BusyBox host, jolitz reads its man page
+  lines (`AGENTS.md` → Verify Before Running).
+- **A check exits 0 when it ran**, whatever it found
+  (`rules/verify-before-reporting.md`).
+
+### Guard
+
+The guard knows more names for effects it already denied.
+Found by feeding it 270 realistic commands; every flag below
+is from the tool's man page.
+
+- **The override without an equals sign is always denied:**
+  `setenv` (csh, tcsh), fish's `set -x` / `--export` and
+  `launchctl setenv` with `JOLITZ_GUARD_DISABLE`, in a command
+  and in a file edit. `unsetenv`, `set -e` and `set -q` pass.
+- **The server lock reached by a pattern:** `rm /etc/*.conf`,
+  `rm /etc/joli*`, `find /etc -name 'jolitz*' -delete`. The
+  shell's own matching decides, so `rm /etc/*.bak` passes.
+  Always on.
+- **Power off through other doors:** `reboot --halt` and
+  `reboot -p`, `openrc-shutdown -H` / `-p`, the login1 methods
+  over `busctl`, `dbus-send` or `gdbus`, `ipmitool power off`,
+  `soft`, `cycle`, `reset`, a real-time signal to PID 1, and
+  System Events told to shut down or sleep.
+- **Erasing a device under another name:** `sg_format
+  --format`, `camcontrol format` and `sanitize`. NetBSD's `ld`, `dk`,
+  `raid`, `cgd` and `vnd` devices count as disks.
+- **sshd switched off for the next boot:** `update-rc.d ssh
+  disable` / `remove`, `chkconfig sshd off` / `--del`, `sysrc
+  sshd_enable=NO` / `-x`, `systemsetup -setremotelogin off`.
+- **`sshd_config`, host keys and sudoers after `cd /etc`**,
+  named as `ssh/sshd_config` and `sudoers.d/x`.
+- **The default or next boot:** `grubby --set-default`,
+  `--remove-kernel`, `--add-kernel`, `--update-kernel`,
+  `nextboot` (but `-D`), `kexec -e`, `fw_setenv`,
+  `flashrom -w` / `-E`, and a write to `grub.cfg` or `grubenv`.
+- **Root by group membership:** `usermod -G`, `gpasswd`,
+  `adduser <user> <group>`, `pw groupmod` and `dseditgroup`
+  with `sudo`, `wheel`, `admin` or `root`; and `passwd -d`.
+- **jolitz's own token files** under `~/.config/jolitz/` count
+  as a secret when handed to a network tool. `curl -K <file>`,
+  `--config <file>` and `-H @<file>` pass: that is their use.
+- **Attack tools:** `ettercap`, `bettercap`, `mimikatz`.
+- **A second session through `npx`** (`claude-code -p`).
+
+Open on purpose, as before: `pkill sshd`, removing the OpenSSH
+package, firewall rules, `zpool create`, `pvcreate`, `mdadm
+--create`, `mkswap`, and `bectl activate`, which is the way
+back of a FreeBSD update (`docs/safety.md`). Everything but the override
+spelling, the lock and the attack tools lifts with
+`JOLITZ_GUARD_DISABLE=1`.
+
+### Hub, CI and the repository
+
+- **Hub: the token login no longer leaves the token in the
+  browser.** `/login` exchanges it for a browser session, as
+  the OIDC login already did: a random secret, stored as
+  SHA-256, thirty days, ended by logout and by `user rotate`.
+  A cookie that leaks is no API credential. Browsers logged in
+  before keep working until their old cookie runs out.
+- **The hub is built with Go 1.27.5.** `hub/go.mod` named
+  1.26.0, and CI and the release workflow built with exactly
+  that: `govulncheck` found 41 vulnerabilities of its standard
+  library in code the hub calls. Hub binaries of earlier
+  releases carry them; update the hub with the next release.
+- **Hub dependencies updated:** pgx 5.13.0, modernc sqlite
+  1.64.0, `golang.org/x/*`.
+- **The Windows matrix runs again.** Its test of a denial
+  without `jq` copied every tool on the PATH and broke on the
+  runner image of 2026-12-07. It now drops jq's own directory
+  from the PATH where that is enough.
+- **CI runs `govulncheck`** on the hub, and Dependabot proposes
+  updates for the Go modules and the pinned Actions weekly.
+- **`SECURITY.md`:** where to report a hole in the guard, a
+  rule or the hub, and what the guard does not claim.
+- **`docs/data.md` says who can change your rules through a
+  hub:** every member with the operator role.
+
 ## 3.3.3-jolitz.23 — 2026-11-03
 
 - **The rules live in `AGENTS.md`.** OpenCode reads it

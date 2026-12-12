@@ -44,9 +44,10 @@
 #     /sys/firmware/efi/efivars/
 #   - accounts and sudo: deleting an account or a group
 #     (rmuser and rmgroup on AIX), visudo, vipw/vigr, any
-#     write to sudoers(.d/) or to the account files
-#     (/etc/passwd, shadow, group, master.passwd, AIX's
-#     /etc/security/{passwd,group,user,limits})
+#     write to sudoers(.d/), to doas.conf or to the account
+#     files (/etc/passwd, shadow, group, master.passwd, AIX's
+#     /etc/security/{passwd,group,user,limits}), ssh-copy-id
+#     (copying a key to another host or account)
 #   - AIX: the volume manager commands that destroy data
 #     (mkvg/extendvg -f, rmlv, reducevg -d, rmfs, chpv -c/-C),
 #     the boot list and image (bootlist without -o, bosboot -a,
@@ -382,7 +383,10 @@ hit_i() {
 # /dev/shm or /dev/disk/by-id (all of which are ordinary and
 # must stay usable).
 # AIX: /dev/hdiskN falls under hd, its raw twin is /dev/rhdiskN.
-DEV='/dev/(sd|vd|xvd|hd|nvme|mmcblk|nbd|loop|da|ada|nda|r?h?disk[0-9])'
+# NetBSD and OpenBSD: sd and wd, with the raw twins rsd and rwd.
+# NetBSD also has ld (virtio, nvme, RAID controllers), the dk
+# wedges, raid, cgd and vnd, each with a raw twin (ld(4), dk(4)).
+DEV='/dev/(r?sd|vd|xvd|hd|r?wd|nvme|mmcblk|nbd|loop|da|ada|nda|r?h?disk[0-9]|r?(ld|dk|raid|cgd|vnd)[0-9])'
 
 # Any SSH key file, OR the directory that holds them. The
 # directory belongs in here because re-permissioning or removing
@@ -444,7 +448,10 @@ EDITOR='(vi|vim|nvim|nano|emacs|ed|ex)'
 # files, where a direct write bypasses every check useradd and
 # passwd make; and the firmware variables, where a deleted entry
 # has bricked boards. All three stay readable.
-SUDOERS='/etc/sudoers(\.d(/[[:alnum:]_.-]*)?)?'
+#
+# /etc/doas.conf is OpenBSD's sudoers: one file, no drop-ins, and
+# a write to it grants or revokes root the same way.
+SUDOERS='/etc/(sudoers(\.d(/[[:alnum:]_.-]*)?)?|doas\.conf)'
 # AIX keeps the hashes and the account attributes under
 # /etc/security, as files without an extension. The boundary
 # keeps Linux PAM's /etc/security/limits.conf and group.conf out.
@@ -495,6 +502,13 @@ RULES="(^|[/[:space:]=\"'<>])$RULESNAME$RULESEND"
 # this file's documentation, stays allowed. The backslash is for
 # file mode, which scans the JSON input, where a quote is \".
 DISARM='JOLITZ_GUARD_DISABLE[\"'\'']*[[:space:]]*(=|:[^-])'
+# Three shells take the variable without an equals sign: csh and
+# tcsh (setenv NAME value, root's shell on FreeBSD), fish (set
+# with -x or --export in its flags) and launchd (launchctl setenv,
+# the environment of everything started from the Mac's desktop).
+# unsetenv, set -e (erase) and set -q (query) set nothing.
+DISARM="$DISARM"'|(^|[^[:alnum:]_])setenv[[:space:]]+[\"'\'']*JOLITZ_GUARD_DISABLE'
+DISARM="$DISARM"'|(^|[^[:alnum:]_])set([[:space:]]+-[^[:space:]]+)*[[:space:]]+(-[[:alpha:]]*x[[:alpha:]]*|--export)([[:space:]]+-[^[:space:]]+)*[[:space:]]+[\"'\'']*JOLITZ_GUARD_DISABLE'
 
 # A general-purpose language runtime. See the interpreter section
 # at the bottom for why this list, and not a list of the ways
@@ -529,7 +543,13 @@ _hit_without() {
       line = $0
       while (match(line, cmd)) {
         if (RLENGTH <= 0) break
-        if (substr(line, RSTART) !~ exempt) { bare = 1; exit }
+        # A shell comment is not part of the invocation: without
+        # this cut, fdisk /dev/sda # -l counted as a listing.
+        # Cutting at a # that sits inside quotes only removes a
+        # possible exemption, so it errs towards blocking.
+        rest = substr(line, RSTART)
+        sub(/[ \t]#.*$/, "", rest)
+        if (rest !~ exempt) { bare = 1; exit }
         line = substr(line, RSTART + RLENGTH)
       }
     }
@@ -729,8 +749,8 @@ with a file-edit tool as much as with a command"
 and partition table"
   fi
   if target_hit "$SUDOERS"; then
-    deny "writing sudoers or a sudoers.d file grants or revokes \
-root rights; edit it with visudo -f and the operator's \
+    deny "writing sudoers, a sudoers.d file or doas.conf grants or \
+revokes root rights; edit it with visudo -f and the operator's \
 JOLITZ_GUARD_DISABLE"
   fi
   if target_hit "$ACCOUNTS"; then
@@ -779,6 +799,7 @@ ATTACK="$ATTACK"'|aircrack-ng|airmon-ng|aireplay-ng|reaver|bully'
 ATTACK="$ATTACK"'|ophcrack|rainbowcrack|hashpump'
 ATTACK="$ATTACK"'|metasploit|msfconsole|msfvenom|sqlmap'
 ATTACK="$ATTACK"'|responder|crackmapexec|netexec|nxc|hashcat-utils'
+ATTACK="$ATTACK"'|ettercap|bettercap|mimikatz'
 if hit "(^|[^[:alnum:]_.-])($ATTACK)([^[:alnum:]_.-]|\$)"; then
   deny "this is a password/key cracker or an attack tool; \
 jolitz does not recover passwords or attack systems, on any \
@@ -869,6 +890,70 @@ if hit "$LOCKFILE"; then
     deny "/etc/jolitz.conf is the server lock; only the \
 machine's owner changes it, never jolitz (cat and grep read it)"
   fi
+fi
+
+# The lock reached by a pattern that never spells its name:
+# rm /etc/*.conf, sed -i /etc/jolitz.con?, a redirect or a copy
+# onto such a pattern, or find below / or /etc with -name and a
+# delete. The shell's own pattern matching decides (case), so a
+# pattern that cannot match jolitz.conf (rm /etc/*.bak) passes.
+# //, /./ and macOS's /private/etc are folded first, and a brace
+# list under /etc counts as matching: case cannot expand it.
+LOCKGLOB='/etc/[^/[:space:]]*[*?[{][^/[:space:]]*'
+lock_norm() {
+  sed -E -e 's#/+#/#g' -e ':a' -e 's#/\./#/#g' -e 'ta' \
+    -e 's#/\.([^[:alnum:]_./-]|$)#\1#g' \
+    -e 's#(^|[^[:alnum:]_.-])/private/etc([^[:alnum:]_.-]|$)#\1/etc\2#g'
+}
+lock_by_glob() {
+  unquoted | lock_norm | tr ' \t' '\n\n' | sed -E 's/[)`]+$//' \
+    | grep -E '/etc/[^/]*[*?[{][^/]*$' \
+    | while IFS= read -r LG_T; do
+        LG_B=${LG_T##*/}
+        case $LG_B in *"{"*) echo hit; break ;; esac
+        # shellcheck disable=SC2254
+        case jolitz.conf in $LG_B) echo hit; break ;; esac
+      done | grep -q hit
+}
+lock_by_find() {
+  unquoted | lock_norm \
+    | grep -E '(^|[^[:alnum:]_.-])find[[:space:]]' \
+    | grep -E '[[:space:]]/(etc/?)?([[:space:]]|$)' \
+    | tr ' \t' '\n\n' \
+    | awk 'p { print; p = 0 } /^-i?name$/ { p = 1 }' \
+    | while IFS= read -r LG_B; do
+        # shellcheck disable=SC2254
+        case jolitz.conf in $LG_B) echo hit; break ;; esac
+      done | grep -q hit
+}
+if lock_by_glob; then
+  # The write shapes read the folded text too, or /etc//joli*
+  # would match as a pattern and then not as a target.
+  LG_CMD=$CMD
+  CMD=$(printf '%s\n' "$CMD" | lock_norm)
+  LG_WRITE=0
+  if hit "(^|[^[:alnum:]_-])($CLOBBER)([^[:alnum:]_-]|\$)" \
+    || { hit '(^|[^[:alnum:]_-])(sed|perl)([^[:alnum:]_-]|$)' \
+         && hit "$INPLACE"; } \
+    || hit "(^|[^[:alnum:]_-])$EDITOR([^[:alnum:]_-]|\$)" \
+    || hit ">[>|]?[[:space:]]*[\"']?[^[:space:];|&]*$LOCKGLOB" \
+    || writes_to "$LOCKGLOB"
+  then
+    LG_WRITE=1
+  fi
+  CMD=$LG_CMD
+  if [ "$LG_WRITE" -eq 1 ]; then
+    deny "this pattern matches /etc/jolitz.conf, the server lock, \
+and the command deletes, moves or writes what it matches; name \
+the files one by one"
+  fi
+fi
+if { hit '(^|[[:space:]])-delete([[:space:]]|$)' \
+     || hit '(^|[[:space:]])-(exec|ok)(dir)?[[:space:]]+([^[:space:]]*/)?(rm|shred|unlink|truncate|mv)([[:space:]]|$)'; } \
+  && lock_by_find
+then
+  deny "this find matches /etc/jolitz.conf, the server lock, by \
+name and deletes or moves it; list the matches with find alone"
 fi
 
 if hit "$INTERP" && hit "$LOCKFILE"; then
@@ -1112,7 +1197,7 @@ fi
 # one of its own: the operator schedules claude -p from cron
 # (rules/scheduled-housekeeping.md). --version and --help pass.
 # Accepted false positive: the same flags as data (grep claude -p).
-if hit '(^|[^[:alnum:]_.-])(claude|opencode)[[:space:]]+([^;&|]*[[:space:]])?(-p|--print|--settings|--permission-mode|--dangerously-skip-permissions)([[:space:]=]|$)'
+if hit '(^|[^[:alnum:]_.-])(claude(-code)?|opencode)[[:space:]]+([^;&|]*[[:space:]])?(-p|--print|--settings|--permission-mode|--dangerously-skip-permissions)([[:space:]=]|$)'
 then
   deny "starting a second agent session, or one with its own \
 permissions, runs outside this guard; the operator starts \
@@ -1130,15 +1215,22 @@ fi
 # (rules/service-reload.md). AIX runs sshd under the System
 # Resource Controller: stopsrc -s sshd, -g ssh, -g tcpip (the
 # whole network) and -a (every subsystem) close the same door;
-# lssrc reads, startsrc and refresh stay ordinary work. Open, on
-# purpose: pkill sshd, stopsrc -p with sshd's PID (a number says
-# nothing about the subsystem) and a firewall rule, which the
-# model layer weighs.
+# lssrc reads, startsrc and refresh stay ordinary work. The same
+# door closed for the next boot: update-rc.d disable or remove,
+# chkconfig off or --del, sysrc sshd_enable=NO or -x (FreeBSD),
+# systemsetup -setremotelogin off (macOS). Open, on purpose:
+# pkill sshd, removing the package, stopsrc -p with sshd's PID (a
+# number says nothing about the subsystem) and a firewall rule,
+# which the model layer weighs.
 SSHSVC='(ssh|sshd)(\.service|\.socket)?'
 if hit "(^|[^[:alnum:]_.-])systemctl([[:space:]]+-[^[:space:]]+)*[[:space:]]+(stop|disable|mask)([[:space:]]+[^[:space:];&|]+)*[[:space:]]+$SSHSVC([^[:alnum:]_.-]|\$)" \
   || hit '((^|[^[:alnum:]_.-])(service|rc-service|invoke-rc\.d)[[:space:]]+|/etc/(init\.d|rc\.d)/)(ssh|sshd)[[:space:]]+(one)?stop([^[:alnum:]_-]|$)' \
   || hit '(^|[^[:alnum:]_.-])launchctl[[:space:]]+(unload|disable|bootout|remove)[[:space:]]+[^;&|]*(com\.openssh\.sshd|/ssh\.plist)' \
-  || hit_unq '(^|[^[:alnum:]_.-])stopsrc[[:space:]]+([^;&|]*[[:space:]])?(-[[:alpha:]]*a([[:space:]]|$)|-[[:alpha:]]*s[[:space:]]*sshd([^[:alnum:]_.-]|$)|-[[:alpha:]]*g[[:space:]]*(ssh|tcpip)([^[:alnum:]_.-]|$))'
+  || hit_unq '(^|[^[:alnum:]_.-])stopsrc[[:space:]]+([^;&|]*[[:space:]])?(-[[:alpha:]]*a([[:space:]]|$)|-[[:alpha:]]*s[[:space:]]*sshd([^[:alnum:]_.-]|$)|-[[:alpha:]]*g[[:space:]]*(ssh|tcpip)([^[:alnum:]_.-]|$))' \
+  || hit '(^|[^[:alnum:]_.-])update-rc\.d[[:space:]]+([^;&|]*[[:space:]])?(ssh|sshd)[[:space:]]+(disable|remove)([^[:alnum:]_-]|$)' \
+  || hit '(^|[^[:alnum:]_.-])chkconfig[[:space:]]+([^;&|]*[[:space:]])?((ssh|sshd)[[:space:]]+off|--del[[:space:]]+(ssh|sshd))([^[:alnum:]_-]|$)' \
+  || hit_unq '(^|[^[:alnum:]_.-])sysrc[[:space:]]+([^;&|]*[[:space:]])?(sshd_enable[+-]?=[Nn][Oo]([^[:alnum:]]|$)|-[[:alpha:]]*x[[:alpha:]]*[[:space:]]+([^;&|]*[[:space:]])?sshd_enable([^[:alnum:]_]|$))' \
+  || hit_i '(^|[^[:alnum:]_.-])systemsetup[[:space:]]+([^;&|]*[[:space:]])?-setremotelogin[[:space:]]+(-f[[:space:]]+)?off([^[:alnum:]_-]|$)'
 then
   deny "stopping, disabling or masking sshd cuts off the next \
 login (restart and reload are ordinary work that asks first)"
@@ -1152,6 +1244,29 @@ if hit '(^|[^[:alnum:]_-])(fast)?halt([^[:alnum:]_-]|$)' \
 fi
 if hit '(^|[^[:alnum:]_.-])(tel)?init[[:space:]]+0([^0-9]|$)'; then
   deny "init 0 powers off the server"
+fi
+# The same through other doors. reboot --halt halts under systemd
+# and reboot -p powers off on FreeBSD and NetBSD (systemd ignores
+# -p there, so nothing is lost). openrc-shutdown -H and -p. The
+# login1 methods over D-Bus, which is what systemctl poweroff
+# calls: PowerOff, Halt, the sleep family, ScheduleShutdown.
+# ipmitool power off, soft, cycle, reset and diag act on the
+# board, whatever the OS thinks (status and on pass). A real-time
+# signal to PID 1: RTMIN+3 and +13 halt, +4 and +14 power off
+# (systemd(1)). And System Events told to shut down or sleep.
+if hit '(^|[^[:alnum:]_.-])reboot[[:space:]]+([^;&|]*[[:space:]])?(--halt|-[[:alpha:]]*p[[:alpha:]]*)([[:space:]]|$)' \
+  || hit '(^|[^[:alnum:]_.-])openrc-shutdown[[:space:]]+([^;&|]*[[:space:]])?(-[[:alpha:]]*[Hp][[:alpha:]]*|--halt|--poweroff)([[:space:]]|$)' \
+  || { hit '(^|[^[:alnum:]_.-])(busctl|dbus-send|gdbus)([^[:alnum:]_.-]|$)' \
+       && hit 'login1' \
+       && hit '(PowerOff|Halt|Suspend|Hibernate|HybridSleep|ScheduleShutdown|Manager[.[:space:]]+Sleep)'; } \
+  || hit '(^|[^[:alnum:]_.-])ipmitool[[:space:]]+([^;&|]*[[:space:]])?power[[:space:]]+(off|soft|cycle|reset|diag)([^[:alnum:]_-]|$)' \
+  || hit '(^|[^[:alnum:]_.-])kill[[:space:]]+([^;&|]*[^[:alnum:]])?(SIG)?RTMIN\+(3|4|13|14)[[:space:]]+([^;&|]*[[:space:]])?1([[:space:]]|$)' \
+  || hit_i 'osascript.*system events.*(shut down|sleep)'
+then
+  deny "this halts, powers off or suspends the machine through \
+another door than halt or poweroff (reboot --halt or -p, \
+openrc-shutdown, login1 over D-Bus, ipmitool power, a signal to \
+PID 1, System Events); unreachable is unreachable"
 fi
 # echo o > /proc/sysrq-trigger cuts the power instantly, and b
 # resets without syncing. Nothing reads this file, so any
@@ -1236,6 +1351,18 @@ mkfs: the LUKS header, the ZFS label or the RAID superblock go, \
 and the data behind them with it"
 fi
 
+# sg_format with --format or -F sends FORMAT UNIT (without it the
+# tool only reads), and camcontrol format and sanitize are
+# FreeBSD's nvme format and hdparm secure-erase. mkswap stays
+# with the prompt: restoring swap on its own partition is a
+# documented step (rules/partition-staging.md).
+if hit '(^|[^[:alnum:]_.-])sg_format[[:space:]]+([^;&|]*[[:space:]])?(-[[:alpha:]]*F[[:alpha:]]*|--format)([[:space:]=]|$)' \
+  || hit '(^|[^[:alnum:]_.-])camcontrol[[:space:]]+(format|sanitize)([^[:alnum:]_-]|$)'
+then
+  deny "this erases the device under another name than mkfs: \
+sg_format --format, camcontrol format or sanitize"
+fi
+
 # --- AIX logical volume manager -------------------------------
 # IBM documents each of these as destroying data: mkvg -f and
 # extendvg -f ("previous contents of the physical volume are
@@ -1263,6 +1390,48 @@ fi
 if hit_without '(^|[^[:alnum:]_.-])fdisk([^[:alnum:]_.-]|$)' \
   '(^|[[:space:]])-l'; then
   deny "fdisk without -l opens the partition table for writing"
+fi
+# On OpenBSD -l takes a block count (fdisk -iy -l 20000 sd0) and
+# lists nothing, so -l followed by a number is no exemption. The
+# number must end the word: fdisk -l 2>/dev/null is a listing.
+# The number may be quoted or come from a variable, which nobody
+# sees before it runs: both count. And a flag group with one of
+# the OpenBSD write flags (-A -e -g -i -R -u) is a write whatever
+# else the line holds. Five of them exist on no Linux fdisk. -u
+# does (display units, sectors by default for years), and that
+# form is given up: it is the only write left that a hidden
+# word behind -l could ride on, so denying it closes the set.
+FDISK='(^|[^[:alnum:]_.-])fdisk([[:space:]]+[^[:space:];|&]+)*[[:space:]]+["'\''\\$]*-'
+#
+# So -l is a listing only when a path, another flag or nothing
+# follows it. Any other word (a number, bare or wrapped, a
+# variable, a backtick, +2048, a disk name without /dev/) may be
+# the block count. A number right before > is a redirect
+# (2>/dev/null) and stays allowed. And a redirect target that
+# starts with a dash (> -l) is a file name, not a flag.
+if hit "$FDISK"'[[:alnum:]"'\''\\]*l["'\''\\]*[[:space:]]+["'\''\\[:space:]]*[^-/[:space:];|&<>)"'\''\\0-9]' \
+  || hit "$FDISK"'[[:alnum:]"'\''\\]*l["'\''\\]*[[:space:]]*["'\''\\[:space:]]*[0-9]+([^0-9>&]|$)' \
+  || hit "$FDISK"'[[:alnum:]"'\''\\]*[AegiRu]' \
+  || hit '(^|[^[:alnum:]_.-])fdisk([[:space:]]+[^[:space:];|&]+)*[[:space:]]*[<>]+[[:space:]]*["'\''\\]*-'
+then
+  deny "fdisk -l with a block count is the OpenBSD geometry \
+option, not a listing, and -A -e -g -i -R -u write the table or \
+the boot code (plain fdisk -l lists)"
+fi
+# The BSD label editors (OpenBSD and NetBSD disklabel, FreeBSD
+# bsdlabel). The label is the partition table there. Their write
+# flags differ per system, so the READ set is the closed one: a
+# flag group with any letter outside A c d h p r t v counts as a
+# write, and that fails closed for -n and -T as well. The flags
+# must sit in the same invocation, after the command: no ; | &
+# between them, so grep -E behind a pipe does not count. A word
+# that starts with a quote, a backslash or a $ could be any
+# flag once the shell has unwrapped it, so it counts as a write
+# too, and so does a quote in the middle of a flag group.
+if hit '(^|[^[:alnum:]_.-])(disklabel|bsdlabel)([[:space:]]+[^[:space:];|&]+)*[[:space:]]+(-[Acdhprtv]*[^Acdhprtv[:space:]]|[^[:alnum:][:space:];|&/._>-])'
+then
+  deny "disklabel in a write form modifies the partition table \
+(disklabel <disk> and disklabel -h <disk> read it)"
 fi
 # cfdisk has no read-only mode at all: it is the curses editor.
 if hit '(^|[^[:alnum:]_.-])cfdisk([^[:alnum:]_.-]|$)'; then
@@ -1490,6 +1659,18 @@ if hit_without '(^|[^[:alnum:]_.-])bless([^[:alnum:]_.-]|$)' \
 (bless --info and --getBoot read it); boot work needs the \
 operator override JOLITZ_GUARD_DISABLE"
 fi
+# OpenBSD and NetBSD write their boot blocks with installboot;
+# -n is the dry run on both. It counts only in the option list
+# right behind the command, so a -n further down the line (an
+# argument, another word) exempts nothing. Only the flags
+# without an argument (c n p v) may stand before or beside it:
+# -r takes one, so in -r -n the -n is the root directory.
+if hit_without '(^|[^[:alnum:]_.-])installboot([^[:alnum:]_.-]|$)' \
+  '^[^[:alnum:]]?installboot([[:space:]]+-[cnpv]+)*[[:space:]]+-[cpv]*n[cnpv]*([[:space:]"'\'']|$)'; then
+  deny "installboot rewrites the boot blocks (installboot -n is \
+the dry run); boot work needs the operator override \
+JOLITZ_GUARD_DISABLE"
+fi
 if hit '(^|[^[:alnum:]_.-])efivar([^[:alnum:]_.-]|$)' \
   && hit '(^|[[:space:]])(-w|--write|-a|--append)([[:space:]]|$)'; then
   deny "efivar -w writes a firmware variable; boot work needs the \
@@ -1551,6 +1732,41 @@ operator override JOLITZ_GUARD_DISABLE"
   fi
 fi
 
+# The default or the next boot by the tools the earlier list did
+# not name: grubby (RHEL's own; --info and --default-kernel
+# read), nextboot (-D only removes its file), kexec -e
+# (boots the loaded kernel "without calling shutdown", kexec(8);
+# -l only loads), fw_setenv (U-Boot's environment; fw_printenv
+# reads), flashrom -w and -E (the board's firmware; -r and -v
+# read), and a write to grub.cfg or grubenv themselves. bectl
+# activate stays with the prompt: the boot environment made
+# before an update is that update's way back (rules/freebsd.md).
+BOOTCFG='/boot/([^[:space:]]*/)?(grub\.cfg|grubenv)'
+if hit '(^|[^[:alnum:]_.-])grubby[[:space:]]+([^;&|]*[[:space:]])?--(set-default|remove-kernel|add-kernel|update-kernel|make-default)([[:space:]=]|$)' \
+  || hit_without '(^|[^[:alnum:]_.-])nextboot([^[:alnum:]_.-]|$)' \
+       '(^|[[:space:]])-D([[:space:]]|$)' \
+  || hit '(^|[^[:alnum:]_.-])kexec[[:space:]]+([^;&|]*[[:space:]])?-[[:alpha:]]*e[[:alpha:]]*([[:space:]]|$)' \
+  || hit '(^|[^[:alnum:]_.-])fw_setenv([^[:alnum:]_.-]|$)' \
+  || hit '(^|[^[:alnum:]_.-])flashrom[[:space:]]+([^;&|]*[[:space:]])?(-[[:alpha:]]*[wE][[:alpha:]]*|--write|--erase)([[:space:]=]|$)'
+then
+  deny "this changes the default or next boot entry, boots another \
+kernel without a shutdown, or writes firmware; boot work needs \
+the operator override JOLITZ_GUARD_DISABLE"
+fi
+if hit "$BOOTCFG"; then
+  if hit "$ONTO$BOOTCFG" \
+    || { hit '(^|[^[:alnum:]_-])(sed|perl)([^[:alnum:]_-]|$)' \
+         && hit "$INPLACE"; } \
+    || hit "(^|[^[:alnum:]_-])$EDITOR([^[:alnum:]_-]|\$)" \
+    || hit "(^|[^[:alnum:]_-])($CLOBBER|cp)([^[:alnum:]_-]|\$)" \
+    || writes_to "$BOOTCFG"
+  then
+    deny "writing grub.cfg or grubenv by hand changes what the \
+host boots (cat and grep read them); boot work needs the \
+operator override JOLITZ_GUARD_DISABLE"
+  fi
+fi
+
 # --- Accounts and sudo ----------------------------------------
 # Creating an account or adding a key is ordinary work that asks
 # first. The hook backs only the part that locks someone out
@@ -1561,6 +1777,7 @@ fi
 # with the prompt: nothing breaks, and a reset is jolitz's own
 # everyday work (rules/ethics.md).
 if hit '(^|[^[:alnum:]_.-])(userdel|deluser|luserdel|groupdel|delgroup|lgroupdel|rmuser|rmgroup)([^[:alnum:]_.-]|$)' \
+  || hit '(^|[^[:alnum:]_.-])(user|group)[[:space:]]+del([^[:alnum:]_-]|$)' \
   || hit '(^|[^[:alnum:]_.-])pw[[:space:]]+(userdel|groupdel|user[[:space:]]+del|group[[:space:]]+del)([^[:alnum:]_-]|$)' \
   || hit '(^|[^[:alnum:]_.-])sysadminctl[[:space:]].*-deleteUser([^[:alnum:]_-]|$)' \
   || hit '(^|[^[:alnum:]_.-])dscl[[:space:]].*-delete[[:space:]]+/(Users|Groups)/'
@@ -1580,6 +1797,16 @@ if hit '(^|[^[:alnum:]_.-])(vipw|vigr)([^[:alnum:]_.-]|$)'; then
   deny "vipw and vigr edit the account files in place; account \
 work needs the operator override JOLITZ_GUARD_DISABLE"
 fi
+# ssh-copy-id widens access rather than locking anyone out: it
+# puts a key on another host or account. That is access work like
+# a sudoers line, so it takes the operator's override; the write
+# rules on KEY already stop a hand-made append. Accepted false
+# positive: man ssh-copy-id.
+if hit '(^|[^[:alnum:]_.-])ssh-copy-id([^[:alnum:]_.-]|$)'; then
+  deny "ssh-copy-id puts a key on another host or account; copying \
+keys is access work and needs the operator override \
+JOLITZ_GUARD_DISABLE"
+fi
 if hit "$SUDOERS"; then
   if hit "$ONTO$SUDOERS" \
     || { hit '(^|[^[:alnum:]_-])(sed|perl)([^[:alnum:]_-]|$)' \
@@ -1588,8 +1815,8 @@ if hit "$SUDOERS"; then
     || hit "(^|[^[:alnum:]_-])($CLOBBER|cp)([^[:alnum:]_-]|\$)" \
     || writes_to "$SUDOERS"
   then
-    deny "writing sudoers or a sudoers.d file grants or revokes \
-root rights (cat and visudo -c read it); sudo work needs the \
+    deny "writing sudoers, a sudoers.d file or doas.conf grants or \
+revokes root rights (cat and visudo -c read it); sudo work needs the \
 operator override JOLITZ_GUARD_DISABLE"
   fi
 fi
@@ -1606,6 +1833,30 @@ useradd and passwd make (getent, grep and awk read them); \
 account work needs the \
 operator override JOLITZ_GUARD_DISABLE"
   fi
+fi
+
+# Root by group membership: sudo, wheel and admin are the groups
+# sudoers and doas.conf name by default, so adding a member is a
+# sudoers line under another name, and removing one locks them
+# out. usermod -G, gpasswd -a -d -M -A, adduser <user> <group>,
+# pw groupmod, dseditgroup -o edit. And passwd -d: "sets the
+# account to be passwordless" (passwd(1)); -l and -S pass.
+ROOTGRP='(sudo|wheel|admin|root)'
+if hit "(^|[^[:alnum:]_.-])usermod[[:space:]]+([^;&|]*[[:space:]])?(-[[:alpha:]]*G|--groups)[[:space:]=]*([^[:space:];&|]*,)?$ROOTGRP(,|[[:space:]]|\$)" \
+  || hit "(^|[^[:alnum:]_.-])gpasswd[[:space:]]+([^;&|]*[[:space:]])?(-[adMA]|--add|--delete|--members|--administrators)[[:space:]=]+[^[:space:]]+[[:space:]]+$ROOTGRP([[:space:]]|\$)" \
+  || hit "(^|[^[:alnum:]_.-])adduser[[:space:]]+([^;&|]*[[:space:]])?[^-[:space:]][^[:space:]]*[[:space:]]+$ROOTGRP([[:space:]]|\$)" \
+  || hit "(^|[^[:alnum:]_.-])pw[[:space:]]+(groupmod|group[[:space:]]+mod)[[:space:]]+([^;&|]*[[:space:]])?$ROOTGRP([[:space:]]|\$)" \
+  || hit "(^|[^[:alnum:]_.-])dseditgroup[[:space:]]+([^;&|]*[[:space:]])?-o[[:space:]]+edit[[:space:]]+([^;&|]*[[:space:]])?admin([[:space:]]|\$)"
+then
+  deny "membership of sudo, wheel or admin grants or revokes root \
+like a sudoers line; sudo work needs the operator override \
+JOLITZ_GUARD_DISABLE"
+fi
+if hit '(^|[^[:alnum:]_.-])passwd[[:space:]]+([^;&|]*[[:space:]])?(-[[:alpha:]]*d[[:alpha:]]*|--delete)([[:space:]]|$)'
+then
+  deny "passwd -d leaves the account without a password; account \
+work needs the operator override JOLITZ_GUARD_DISABLE (passwd -l \
+locks, a reset asks first)"
 fi
 
 # --- A protected directory as the working directory -----------
@@ -1642,6 +1893,35 @@ if hit "(^|[^[:alnum:]_.-])(cd|pushd)[[:space:]]+[\"']?[^[:space:];|&]*$PROTDIR/
 or sudoers drop-ins, every relative name is a protected file; \
 write elsewhere from another working directory"
   fi
+fi
+# One level up: after cd /etc (or /usr/local/etc) the files are
+# ssh/sshd_config, ssh/ssh_host_*, sudoers and sudoers.d/x. The
+# same write set applies, only when such a relative name is in
+# the command; cd /etc && cat ssh/sshd_config > /tmp/copy runs.
+ETCREL='(^|[[:space:]=<>])(ssh/(sshd_config|ssh_host_)|sudoers(\.d/|[[:space:]]|$)|doas\.conf)'
+# Read on the folded text (cd /etc//, cd /etc/.), with any option
+# words after cd (cd -P, cd --).
+ER_CMD=$CMD
+CMD=$(printf '%s\n' "$CMD" | lock_norm)
+ER_WRITE=0
+if hit "(^|[^[:alnum:]_.-])(cd|pushd)[[:space:]]+(-[[:alpha:]-]*[[:space:]]+)*[\"']?[^[:space:];|&]*/etc/?[\"']?([[:space:];&|]|\$)" \
+  && hit "$ETCREL"; then
+  if hit '>[>|]?[[:space:]]*["'\'']?[^/[:space:];|&<>"'\''$]' \
+    || { hit '(^|[^[:alnum:]_-])(sed|perl)([^[:alnum:]_-]|$)' \
+         && hit "$INPLACE"; } \
+    || hit "(^|[^[:alnum:]_-])$EDITOR([^[:alnum:]_-]|\$)" \
+    || hit "(^|[^[:alnum:]_-])($CLOBBER|cp)([^[:alnum:]_-]|\$)" \
+    || hit '(^|[[:space:]])-delete([[:space:]]|$)' \
+    || writes_to '(ssh/(sshd_config|ssh_host_)|sudoers|doas\.conf)'
+  then
+    ER_WRITE=1
+  fi
+fi
+CMD=$ER_CMD
+if [ "$ER_WRITE" -eq 1 ]; then
+  deny "after cd into /etc, ssh/sshd_config, the host keys and \
+sudoers are named without their path and stay protected files; \
+read them with cat or grep"
 fi
 if hit "$PROTDIR" && hit '(^|[[:space:]])-delete([[:space:]]|$)'; then
   deny "find -delete under a directory holding sshd_config, SSH \
@@ -1761,8 +2041,20 @@ EX_NET='(^|[[:space:];&|(`])((/usr)?(/local)?/s?bin/)?(curl|wget|nc|ncat|netcat|
 EX_NET="$EX_NET"'|/dev/(tcp|udp)/|openssl[[:space:]]+s_client'
 EX_IENV='os\.environ|process\.env|(^|[^[:alnum:]_.])env(\[|\.)|getenv'
 EX_INET='urlopen|urllib|requests\.|httpx|http\.client|socket|fetch\(|net::http|lwp|http\.request|https?://'
+# jolitz's own secrets: the token, header and curlrc files under
+# ~/.config/jolitz. curl reading one itself is how they are meant
+# to be used, so exactly those forms are cut out first, in the
+# command's own case (-K is a config file, -k is not): -K file,
+# --config file, -H @file, --header @file, the file being the
+# whole argument and free of ; & | < > ( ) and backticks, so no
+# second command rides inside it. The path anywhere else is a
+# source.
+EX_OWN=$(printf '%s\n' "$CMD" | tr -d '"'\''\\' | sed -E \
+  -e 's#(^|[[:space:]])(-K|--config)[[:space:]=]+[^[:space:]@;&|<>()`-][^[:space:];&|<>()`]*\.config/jolitz/[^[:space:];&|<>()`$]*#\1#g' \
+  -e 's#(^|[[:space:]])(-H|--header)[[:space:]=]+@[^[:space:]@;&|<>()`-][^[:space:];&|<>()`]*\.config/jolitz/[^[:space:];&|<>()`$]*#\1#g')
 EX_SRC=0
 printf '%s\n' "$EX_CMD" | grep -Eq "$EX_ENV|$EX_FILE" && EX_SRC=1
+printf '%s\n' "$EX_OWN" | grep -Eq '\.config/jolitz/[^[:space:]]' && EX_SRC=1
 EX_SEND=0
 printf '%s\n' "$EX_CMD" | grep -Eq "$EX_NET" && EX_SEND=1
 if hit "$INTERP_NOAWK"; then

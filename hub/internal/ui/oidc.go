@@ -28,6 +28,10 @@ const flowTTL = 10 * time.Minute
 // OIDC lasts; then the issuer is asked again.
 const WebSessionTTL = 12 * time.Hour
 
+// TokenSessionTTL is how long a browser session opened with a
+// pasted token lasts; then the token is asked for again.
+const TokenSessionTTL = 30 * 24 * time.Hour
+
 func (s *server) setFlowCookie(w http.ResponseWriter, r *http.Request, value string, maxAge int) {
 	http.SetCookie(w, &http.Cookie{
 		Name: flowCookie, Value: value, Path: "/oidc/", HttpOnly: true, Secure: isTLS(r),
