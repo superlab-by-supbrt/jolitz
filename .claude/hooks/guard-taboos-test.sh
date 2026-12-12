@@ -1184,12 +1184,30 @@ for d in $PATH; do
   NOJQ_PATH="${NOJQ_PATH:+$NOJQ_PATH:}$d"
 done
 IFS=$OLDIFS
+# The lookups run in a subshell with its hash table cleared: this
+# shell has run jq before, and command -v answers from the table
+# whatever PATH says. That sent Git Bash down the second way,
+# where the links are copies of everything on the PATH, System32
+# included, until the runner's disk was full.
 NOJQ_OK=1
-for t in sh sed awk grep tr cat cut date mkdir; do
-  PATH="$NOJQ_PATH" command -v "$t" >/dev/null 2>&1 || NOJQ_OK=0
-done
-PATH="$NOJQ_PATH" command -v jq >/dev/null 2>&1 && NOJQ_OK=0
-if [ "$NOJQ_OK" -eq 0 ]; then
+if ! (
+  PATH=$NOJQ_PATH; export PATH; hash -r 2>/dev/null
+  for t in sh sed awk grep tr cat cut date mkdir; do
+    command -v "$t" >/dev/null 2>&1 || exit 1
+  done
+  ! command -v jq >/dev/null 2>&1
+); then
+  NOJQ_OK=0
+fi
+NOJQ_SKIP=0
+case $(uname -s 2>/dev/null) in
+  MINGW*|MSYS*|CYGWIN*) [ "$NOJQ_OK" -eq 0 ] && NOJQ_SKIP=1 ;;
+esac
+if [ "$NOJQ_SKIP" -eq 1 ]; then
+  SKIP=$((SKIP + 1))
+  echo "SKIP: a denial without jq: no PATH without jq here, and" \
+    "links are copies under Git Bash"
+elif [ "$NOJQ_OK" -eq 0 ]; then
   NOJQ_PATH=$NOJQ
   OLDIFS=$IFS; IFS=:
   for d in $PATH; do
@@ -1201,6 +1219,7 @@ if [ "$NOJQ_OK" -eq 0 ]; then
   done
   IFS=$OLDIFS
 fi
+if [ "$NOJQ_SKIP" -eq 0 ]; then
 NOJQ_ERR=$(mktemp) || exit 1
 OUT=$(json_for 'mkfs.ext4 /dev/sda1' \
   | env -u JOLITZ_GUARD_DISABLE PATH="$NOJQ_PATH" sh "$HOOK" 2>"$NOJQ_ERR")
@@ -1217,8 +1236,9 @@ else
   echo "  sh: $(PATH="$NOJQ_PATH" command -v sh)"
   echo "  PATH: $NOJQ_PATH"
 fi
-[ -n "$NOJQ" ] && [ -d "$NOJQ" ] && rm -rf "$NOJQ"
 rm -f "$NOJQ_ERR"
+fi
+[ -n "$NOJQ" ] && [ -d "$NOJQ" ] && rm -rf "$NOJQ"
 if command -v jq >/dev/null 2>&1; then
   OUT=$(json_for 'mkfs.ext4 /dev/sda1' \
     | env -u JOLITZ_GUARD_DISABLE sh "$HOOK")
