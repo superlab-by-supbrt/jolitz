@@ -1,0 +1,16 @@
+# Weekly pull requests for the hub's Go modules and for the
+# pinned GitHub Actions. Security updates need "Dependabot
+# security updates" switched on in the repository settings.
+version: 2
+updates:
+  - package-ecosystem: gomod
+    directory: /hub
+    schedule:
+      interval: weekly
+    groups:
+      go-modules:
+        patterns: ["*"]
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
