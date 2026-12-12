@@ -247,8 +247,32 @@ func TestLoginFlow(t *testing.T) {
 			cookie = c
 		}
 	}
-	if cookie == nil || !cookie.HttpOnly || cookie.Value != e.tokens["alice"] || cookie.Secure {
+	if cookie == nil || !cookie.HttpOnly || cookie.Value == "" || cookie.Secure {
 		t.Errorf("cookie %+v", cookie)
+	}
+	// The cookie is a browser session, not the token: the API
+	// refuses it as a bearer token, the UI takes it, and logout
+	// ends it on the server.
+	if cookie != nil {
+		if cookie.Value == e.tokens["alice"] {
+			t.Error("the login cookie holds the API token")
+		}
+		if u, _ := e.st.UserByToken(cookie.Value); u != nil {
+			t.Error("the login cookie works as a bearer token")
+		}
+		if u, _ := e.st.UserByWebSession(cookie.Value); u == nil || u.Name != "alice" {
+			t.Errorf("the login cookie is no browser session of alice: %+v", u)
+		}
+		lo, _ := http.NewRequest("POST", e.srv.URL+"/logout", nil)
+		lo.AddCookie(cookie)
+		client0 := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+		lr, err := client0.Do(lo)
+		if err == nil {
+			lr.Body.Close()
+		}
+		if u, _ := e.st.UserByWebSession(cookie.Value); u != nil {
+			t.Error("logout left the browser session open")
+		}
 	}
 	req, _ := http.NewRequest("POST", e.srv.URL+"/login", strings.NewReader(url.Values{"token": {e.tokens["alice"]}}.Encode()))
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")

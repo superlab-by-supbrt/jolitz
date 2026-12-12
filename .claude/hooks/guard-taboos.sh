@@ -902,7 +902,7 @@ fi
 LOCKGLOB='/etc/[^/[:space:]]*[*?[{][^/[:space:]]*'
 lock_norm() {
   sed -E -e 's#/+#/#g' -e ':a' -e 's#/\./#/#g' -e 'ta' \
-    -e 's#/\.([[:space:]]|$)#\1#g' \
+    -e 's#/\.([^[:alnum:]_./-]|$)#\1#g' \
     -e 's#(^|[^[:alnum:]_.-])/private/etc([^[:alnum:]_.-]|$)#\1/etc\2#g'
 }
 lock_by_glob() {

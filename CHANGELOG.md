@@ -1,5 +1,31 @@
 # Changelog
 
+## 3.9.2-jolitz.3 — 2026-12-11
+
+- **Hub: the token login no longer leaves the token in the
+  browser.** `/login` exchanges it for a browser session, as
+  the OIDC login already did: a random secret, stored as
+  SHA-256, thirty days, ended by logout and by `user rotate`.
+  A cookie that leaks is no API credential. Browsers logged in
+  before keep working until their old cookie runs out.
+- **The hub is built with Go 1.27.5.** `hub/go.mod` named
+  1.26.0, and CI and the release workflow built with exactly
+  that: `govulncheck` found 41 vulnerabilities of its standard
+  library in code the hub calls. Hub binaries of earlier
+  releases carry them; update the hub with the next release.
+- **Hub dependencies updated:** pgx 5.13.0, modernc sqlite
+  1.64.0, `golang.org/x/*`.
+- **The Windows matrix runs again.** Its test of a denial
+  without `jq` copied every tool on the PATH and broke on the
+  runner image of 2026-12-07. It now drops jq's own directory
+  from the PATH where that is enough.
+- **CI runs `govulncheck`** on the hub, and Dependabot proposes
+  updates for the Go modules and the pinned Actions weekly.
+- **`SECURITY.md`:** where to report a hole in the guard, a
+  rule or the hub, and what the guard does not claim.
+- **`docs/data.md` says who can change your rules through a
+  hub:** every member with the operator role.
+
 ## 3.9.2-jolitz.2 — 2026-12-11
 
 The guard knows more names for effects it already denied.

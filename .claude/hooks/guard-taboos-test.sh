@@ -1165,25 +1165,78 @@ fi
 
 # --- a denial without jq says why ------------------------------
 # Without jq the rules run on the raw hook input and block more;
-# the reason must name the missing jq so the user can fix it. A
-# PATH of every tool on this system except jq (jq.exe under Git
-# Bash), as symlinks.
+# the reason must name the missing jq so the user can fix it.
+#
+# The PATH without jq is built in one of two ways. Where jq sits
+# in a directory of its own (Chocolatey's shims under Git Bash,
+# Homebrew), PATH minus that directory still holds every tool the
+# hook needs, and nothing is copied. Where jq shares its directory
+# with them (/usr/bin), a directory of links to every tool but jq
+# stands in. Under Git Bash ln -s copies, and a copied sh.exe next
+# to another installation's runtime DLL does not start: the first
+# way keeps Windows off that path. PATH is split at colons only,
+# so C:/Program Files stays one entry.
 NOJQ=$(mktemp -d) || exit 1
-for d in $(printf '%s' "$PATH" | tr ':' ' '); do
-  for f in "$d"/*; do
-    n=${f##*/}
-    case $n in jq|jq.exe) continue ;; esac
-    [ -x "$f" ] && [ ! -e "$NOJQ/$n" ] && ln -s "$f" "$NOJQ/$n" 2>/dev/null
-  done
+NOJQ_PATH=""
+OLDIFS=$IFS; IFS=:
+for d in $PATH; do
+  { [ -e "$d/jq" ] || [ -e "$d/jq.exe" ]; } && continue
+  NOJQ_PATH="${NOJQ_PATH:+$NOJQ_PATH:}$d"
 done
+IFS=$OLDIFS
+# The lookups run in a subshell with its hash table cleared: this
+# shell has run jq before, and command -v answers from the table
+# whatever PATH says. That sent Git Bash down the second way,
+# where the links are copies of everything on the PATH, System32
+# included, until the runner's disk was full.
+NOJQ_OK=1
+if ! (
+  PATH=$NOJQ_PATH; export PATH; hash -r 2>/dev/null
+  for t in sh sed awk grep tr cat cut date mkdir; do
+    command -v "$t" >/dev/null 2>&1 || exit 1
+  done
+  ! command -v jq >/dev/null 2>&1
+); then
+  NOJQ_OK=0
+fi
+NOJQ_SKIP=0
+case $(uname -s 2>/dev/null) in
+  MINGW*|MSYS*|CYGWIN*) [ "$NOJQ_OK" -eq 0 ] && NOJQ_SKIP=1 ;;
+esac
+if [ "$NOJQ_SKIP" -eq 1 ]; then
+  SKIP=$((SKIP + 1))
+  echo "SKIP: a denial without jq: no PATH without jq here, and" \
+    "links are copies under Git Bash"
+elif [ "$NOJQ_OK" -eq 0 ]; then
+  NOJQ_PATH=$NOJQ
+  OLDIFS=$IFS; IFS=:
+  for d in $PATH; do
+    for f in "$d"/*; do
+      n=${f##*/}
+      case $n in jq|jq.exe) continue ;; esac
+      [ -x "$f" ] && [ ! -e "$NOJQ/$n" ] && ln -s "$f" "$NOJQ/$n" 2>/dev/null
+    done
+  done
+  IFS=$OLDIFS
+fi
+if [ "$NOJQ_SKIP" -eq 0 ]; then
+NOJQ_ERR=$(mktemp) || exit 1
 OUT=$(json_for 'mkfs.ext4 /dev/sda1' \
-  | env -u JOLITZ_GUARD_DISABLE PATH="$NOJQ" sh "$HOOK")
+  | env -u JOLITZ_GUARD_DISABLE PATH="$NOJQ_PATH" sh "$HOOK" 2>"$NOJQ_ERR")
+NOJQ_RC=$?
 if printf '%s' "$OUT" | grep -q '"permissionDecision":"deny"' \
   && printf '%s' "$OUT" | grep -q 'jq is missing'; then
   PASS=$((PASS + 1))
 else
   FAIL=$((FAIL + 1))
   echo "FAIL: a denial without jq does not name the missing jq: $OUT"
+  # What the hook saw; this case broke on a new runner image.
+  echo "  exit status: $NOJQ_RC, tools by links: $((1 - NOJQ_OK))"
+  echo "  stderr: $(head -n 20 "$NOJQ_ERR" | tr '\r\n' '  ')"
+  echo "  sh: $(PATH="$NOJQ_PATH" command -v sh)"
+  echo "  PATH: $NOJQ_PATH"
+fi
+rm -f "$NOJQ_ERR"
 fi
 [ -n "$NOJQ" ] && [ -d "$NOJQ" ] && rm -rf "$NOJQ"
 if command -v jq >/dev/null 2>&1; then
@@ -2043,6 +2096,11 @@ check deny 'cd /etc && dd if=/tmp/new of=ssh/sshd_config'
 check deny 'cd -- /etc && echo "Port 2222" >> ssh/sshd_config'
 check deny 'cd /etc/. && echo "Port 2222" >> ssh/sshd_config'
 check deny 'cd -P /etc && echo "Port 2222" >> ssh/sshd_config'
+check deny 'cd "/etc/." && echo "Port 2222" >> ssh/sshd_config'
+check deny 'cd /etc/.;echo "Port 2222" >> ssh/sshd_config'
+check deny 'rm "/etc/./joli*"'
+check pass 'cd /etc/.. && ls'
+check pass 'ls -la /etc/.'
 check deny 'cd /etc// && echo "Port 2222" >> ssh/sshd_config'
 check deny 'cd /private/etc && rm ssh/sshd_config'
 check pass 'cd /etc && cat ssh/sshd_config'
