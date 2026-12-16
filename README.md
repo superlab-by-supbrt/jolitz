@@ -10,6 +10,8 @@ or [OpenCode](https://opencode.ai). Linux, FreeBSD, NetBSD,
 OpenBSD, AIX and macOS, over SSH or on the local machine. MIT,
 every feature included, no paid edition.
 
+**Website:** https://jolitz.superlab.rocks
+
 jolitz runs commands, often as root, on production servers.
 It comes without warranty ([LICENSE](LICENSE)). You read every
 command before it runs; the rules reduce the damage a mistake
